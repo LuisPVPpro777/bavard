@@ -590,10 +590,20 @@ function applyThemeIcon() {
 }
 $('themeBtn').addEventListener('click', () => {
   const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-  document.documentElement.dataset.theme = next;
+  const swap = () => {
+    document.documentElement.dataset.theme = next;
+    applyThemeIcon();
+    render(); renderMembers();
+  };
   store.set('bavard.theme', next, true);
-  applyThemeIcon();
-  queueRender(); renderMembers();
+  closePicker();
+  // Fondu doux entre les deux thèmes (View Transitions si dispo, sinon transitions CSS)
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(swap);
+  else {
+    document.documentElement.classList.add('theme-anim');
+    swap();
+    setTimeout(() => document.documentElement.classList.remove('theme-anim'), 700);
+  }
 });
 applyThemeIcon();
 

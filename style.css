@@ -15,7 +15,8 @@
   --ok: #22c55e;
   --bad: #ef4444;
   --shadow: 0 12px 40px rgba(0, 0, 0, .45);
-  --mountain: rgba(124, 92, 255, .07);
+  --bg-img: url('img/fond-sombre.webp');
+  --glass: rgba(21, 20, 42, .72);
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -30,7 +31,8 @@
   --border: #e4e2f0;
   --accent-soft: rgba(124, 92, 255, .12);
   --shadow: 0 12px 40px rgba(40, 30, 100, .12);
-  --mountain: rgba(124, 92, 255, .06);
+  --bg-img: url('img/fond-clair.jpg');
+  --glass: rgba(255, 255, 255, .7);
   color-scheme: light;
 }
 
@@ -82,11 +84,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 /* ============ Zone centrale ============ */
 .center { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 18px;
   border: 1px solid var(--border); overflow: hidden; background-color: var(--panel);
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 300' preserveAspectRatio='none'%3E%3Cpath d='M0 300V190l120-70 90 50 150-110 120 80 110-60 160 110 130-90 140 70 180-100v220z' fill='%237c5cff' fill-opacity='.07'/%3E%3Cpath d='M0 300v-60l160-60 140 70 180-90 170 80 150-50 170 60 230-70v120z' fill='%237c5cff' fill-opacity='.06'/%3E%3C/svg%3E"),
-    radial-gradient(900px 400px at 70% 0%, var(--accent-soft), transparent 70%);
-  background-repeat: no-repeat; background-position: bottom, top; background-size: 100% 45%, 100% 100%; }
-.chat-head { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  background-image: var(--bg-img); background-size: cover; background-position: center bottom; background-repeat: no-repeat; }
+.chat-head { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--border); background: var(--glass); backdrop-filter: blur(10px); }
 .head-hash { font-size: 30px; font-weight: 500; color: var(--muted); }
 .head-title { flex: 1; min-width: 0; }
 .head-title h1 { margin: 0; font-size: 20px; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
@@ -183,7 +182,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .replybar-text b { color: var(--text); }
 .replybar button { border: none; background: none; color: var(--muted); }
 .replybar:not([hidden]) + .composer { border-top-left-radius: 0; border-top-right-radius: 0; }
-.composer { display: flex; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--border); background: var(--panel-2);
+.composer { display: flex; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--border); background: var(--glass); backdrop-filter: blur(10px);
   border-radius: 16px; transition: border-color .15s, box-shadow .15s; }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .composer input { flex: 1; min-width: 0; border: none; background: none; outline: none; padding: 10px 4px; font-size: 15px; }
@@ -252,6 +251,10 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 .stat { background: var(--panel-2); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
 .stat b { display: block; font-size: 24px; }
 .stat span { font-size: 12px; color: var(--muted); }
+
+/* Changement de thème en douceur */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .6s; animation-timing-function: ease-in-out; }
+.theme-anim, .theme-anim * { transition: background-color .6s ease, color .6s ease, border-color .6s ease !important; }
 
 /* Mot de passe */
 .gate { z-index: 70; background: var(--bg); backdrop-filter: none; }
