@@ -11,8 +11,9 @@ self.addEventListener('push', (event) => {
     if (!data.force && wins.some((w) => w.visibilityState === 'visible' && w.focused)) return;
     await self.registration.showNotification(data.title || 'Bavard', {
       body: data.body || 'Nouveau message',
-      icon: 'icon-192.png',
-      badge: 'icon-192.png',
+      // Grande icône (couleur) + badge Android (blanc sur transparent, sinon Android l'ignore)
+      icon: new URL('icon-192.png', self.registration.scope).href,
+      badge: new URL('badge-96.png', self.registration.scope).href,
       tag: 'bavard',
       renotify: true,
       data: { url: data.url || self.registration.scope },
