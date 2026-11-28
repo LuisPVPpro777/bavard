@@ -61,6 +61,7 @@ const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-d
 const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const hm = (s) => timeFmt.format(s * 1000);
 function parseJson(s) { try { const d = JSON.parse(s); return d && typeof d === 'object' ? d : null; } catch { return null; } }
+const isMobile = () => matchMedia('(max-width: 780px)').matches;
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, Math.max(1800, msg.length * 60));
@@ -454,7 +455,7 @@ function closePicker() { pop.hidden = true; pickerTarget = null; }
 document.addEventListener('pointerdown', (e) => {
   if (!pop.hidden && e.target instanceof Element && !pop.contains(e.target) && !e.target.closest('#emojiBtn,[data-act="react"]')) closePicker();
 });
-window.addEventListener('resize', closePicker);
+window.addEventListener('resize', () => { if (!isMobile()) closePicker(); });
 $('emojiBtn').addEventListener('click', (e) => (pop.hidden || pickerTarget?.type !== 'input' ? openPicker(e.currentTarget, { type: 'input' }) : closePicker()));
 
 // ---------- réponse / modification ----------
@@ -812,7 +813,7 @@ function openGifs() {
   const w = gifPop.offsetWidth, h = gifPop.offsetHeight;
   gifPop.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, r.left)) + 'px';
   gifPop.style.top = Math.max(10, r.top - h - 8) + 'px';
-  $('gifSearch').focus();
+  if (!isMobile()) $('gifSearch').focus();
   if (!$('gifGrid').dataset.loaded) { $('gifGrid').dataset.loaded = '1'; loadGifs(''); }
 }
 const closeGifs = () => { gifPop.hidden = true; };
@@ -831,7 +832,7 @@ $('gifGrid').addEventListener('click', (e) => {
 document.addEventListener('pointerdown', (e) => {
   if (!gifPop.hidden && e.target instanceof Element && !gifPop.contains(e.target) && !e.target.closest('#gifBtn')) closeGifs();
 });
-window.addEventListener('resize', closeGifs);
+window.addEventListener('resize', () => { if (!isMobile()) closeGifs(); });
 
 // ---------- commandes "/" + autocomplétion ----------
 const COMMANDS = [
@@ -1333,6 +1334,18 @@ $('themeBtn').addEventListener('click', () => {
   }
 });
 applyThemeIcon();
+
+// Menu "⋯" (téléphone)
+$('moreBtn').addEventListener('click', (e) => { e.stopPropagation(); document.querySelector('.head-actions').classList.toggle('open'); });
+document.querySelector('.head-actions').addEventListener('click', (e) => { if (e.target.closest('.head-btn')) document.querySelector('.head-actions').classList.remove('open'); });
+document.addEventListener('pointerdown', (e) => {
+  const menu = document.querySelector('.head-actions');
+  if (menu.classList.contains('open') && e.target instanceof Element && !menu.contains(e.target) && !e.target.closest('#moreBtn')) menu.classList.remove('open');
+});
+// Texte d'aide plus court sur téléphone
+function updatePlaceholder() { $('input').placeholder = isMobile() ? 'Message…' : 'Écris ton message…  ( / pour les commandes)'; }
+updatePlaceholder();
+matchMedia('(max-width: 780px)').addEventListener('change', updatePlaceholder);
 
 $('copyBtn').addEventListener('click', async () => {
   const url = location.origin + location.pathname;

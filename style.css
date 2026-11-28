@@ -153,7 +153,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .chip:hover { border-color: var(--accent); }
 
 .sys { display: flex; align-items: center; gap: 8px; margin: 10px 18px 4px 76px; font-size: 13px; color: var(--muted); }
-.sys span { background: var(--panel-2); border: 1px solid var(--border); padding: 4px 12px; border-radius: 8px; display: inline-flex; gap: 8px; align-items: center; }
+.sys span { background: var(--panel-2); border: 1px solid var(--border); padding: 5px 12px; border-radius: 10px; display: inline-block; line-height: 1.5; min-width: 0; }
+.sys span svg { vertical-align: -3px; margin-right: 4px; }
+.sys span b { white-space: nowrap; }
 .sys svg { width: 15px; height: 15px; }
 .sys time { font-size: 11px; color: var(--faint); }
 
@@ -365,6 +367,59 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 .gift-close { margin-top: 6px; border: none; background: rgba(255,255,255,.95); color: #1a1030; font-weight: 700; border-radius: 999px; padding: 11px 22px; text-shadow: none; }
 .confetti, .gift-spark { position: absolute; pointer-events: none; will-change: transform, opacity; }
 @media (max-width: 780px) { .gift-box { font-size: 120px; } }
+
+/* ============ Téléphone ============ */
+@media (max-width: 780px) {
+  .chat-head { position: relative; padding: 10px 10px 10px 14px; gap: 6px; }
+  .head-title h1 { font-size: 19px; }
+  .head-title p { font-size: 12px; }
+  /* Les boutons passent dans un menu "⋯" */
+  .head-actions { display: none; position: absolute; top: calc(100% + 6px); right: 8px; z-index: 35; flex-direction: column; align-items: stretch;
+    gap: 2px; padding: 6px; min-width: 230px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); }
+  .head-actions.open { display: flex; animation: menuIn .15s ease-out; }
+  .head-actions .head-btn { justify-content: flex-start; gap: 14px; padding: 12px 14px; border: none; background: none; border-radius: 10px; width: 100%; color: var(--text); }
+  .head-actions .head-btn:hover, .head-actions .head-btn:active { background: var(--hover); }
+  .head-actions .head-btn::after { content: attr(data-label); font-size: 15px; font-weight: 500; }
+  .head-actions .head-btn .hide-sm { display: none; }
+  .head-actions .head-btn[hidden] { display: none; }
+  .head-actions #bellBtn.on::after { content: "Notifications : activées"; }
+  .head-actions #bellBtn.off::after { content: "Notifications : coupées"; }
+  .head-btn { padding: 9px; }
+  #membersBtn { padding: 9px 11px; }
+
+  .messages { padding-top: 6px; }
+  .sys { margin: 10px 12px 4px; flex-wrap: wrap; }
+  .sys time { margin-left: 4px; }
+  .media { max-width: 100%; max-height: 300px; }
+  .text { font-size: 15.5px; }
+  .actions { top: -18px; right: 10px; }
+  .actions button { width: 36px; height: 36px; }
+  .actions .quick { font-size: 18px; }
+  .chip { padding: 4px 10px; }
+
+  .bottom { padding: 0 8px calc(8px + env(safe-area-inset-bottom)); }
+  .composer { gap: 2px; padding: 4px; }
+  .composer input { font-size: 16px; padding: 10px 2px; }
+  .composer .icon-btn { padding: 7px; }
+  .gif-btn { padding: 2px 4px !important; margin: 0; }
+  .send { width: 46px; height: 42px; }
+
+  /* GIF et emojis : panneaux en bas de l'écran */
+  .picker-pop, .gif-pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100% !important;
+    border-radius: 20px 20px 0 0; border-bottom: none; padding-bottom: env(safe-area-inset-bottom); }
+  .gif-pop { height: min(62dvh, 520px); }
+  .sheet-handle { display: block; }
+  emoji-picker { width: 100%; height: min(52dvh, 420px); --num-columns: 8; --emoji-size: 1.6rem; }
+  .gif-grid { columns: 2; }
+
+  .suggest { max-height: 40dvh; }
+  .sg { padding: 12px 10px; }
+  .card { padding: 22px 18px; border-radius: 20px; }
+  .modal { padding: 10px; }
+  .members { top: 0 !important; right: 0 !important; bottom: 0 !important; width: min(300px, 85vw) !important; border-radius: 18px 0 0 18px; }
+}
+.sheet-handle { display: none; width: 42px; height: 5px; border-radius: 3px; background: var(--border); margin: 2px auto 6px; flex: none; }
+@keyframes menuIn { from { opacity: 0; transform: translateY(-6px); } }
 
 /* Changement de thème en douceur */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .6s; animation-timing-function: ease-in-out; }
