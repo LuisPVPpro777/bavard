@@ -252,6 +252,25 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 .stat b { display: block; font-size: 24px; }
 .stat span { font-size: 12px; color: var(--muted); }
 
+/* Médias */
+.media { display: block; max-width: min(380px, 100%); max-height: 340px; border-radius: 12px; margin-top: 4px; cursor: zoom-in;
+  border: 1px solid var(--border); background: var(--panel-2); }
+.media.pending { opacity: .5; }
+.attachbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin-bottom: 6px; border-radius: 14px;
+  background: var(--glass); backdrop-filter: blur(10px); border: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.attachbar[hidden] { display: none; }
+.attachbar img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; }
+.attachbar span { flex: 1; }
+.attachbar button { border: none; background: none; color: var(--muted); }
+#imgBtn { cursor: pointer; }
+#imgBtn svg { width: 22px; height: 22px; }
+.head-btn[hidden] { display: none; }
+.lightbox { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(0, 0, 0, .85); cursor: zoom-out; padding: 20px; }
+.lightbox[hidden] { display: none; }
+.lightbox img { max-width: 100%; max-height: 100%; border-radius: 10px; }
+.center.drag::after { content: "Dépose ton image ici"; position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 20px;
+  background: var(--accent-soft); border: 3px dashed var(--accent); border-radius: 18px; z-index: 10; pointer-events: none; }
+
 /* Changement de thème en douceur */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .6s; animation-timing-function: ease-in-out; }
 .theme-anim, .theme-anim * { transition: background-color .6s ease, color .6s ease, border-color .6s ease !important; }

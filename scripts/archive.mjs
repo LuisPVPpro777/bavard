@@ -100,8 +100,17 @@ for (const e of results.flat()) {
   let d; try { d = JSON.parse(e.content); } catch { continue; }
   if (!d || typeof d !== 'object') continue;
   if (e.kind === KIND_MSG) {
-    if (typeof d.m !== 'string' || !d.m.trim()) continue;
-    const m = { id: e.id, pk: e.pubkey, at: e.created_at, n: String(d.n || 'anonyme').slice(0, 24), m: d.m.slice(0, 500) };
+    const text = typeof d.m === 'string' ? d.m.slice(0, 500) : '';
+    const mm = typeof d.img === 'string' && d.img.match(/^data:image\/(webp|jpeg|png|gif);base64,([A-Za-z0-9+/=]+)$/);
+    if (!text.trim() && !mm) continue;
+    const m = { id: e.id, pk: e.pubkey, at: e.created_at, n: String(d.n || 'anonyme').slice(0, 24), m: text };
+    if (mm) {
+      // L'image devient un vrai fichier dans le dépôt : archive/media/<id>.<ext>
+      const ext = mm[1] === 'jpeg' ? 'jpg' : mm[1];
+      fs.mkdirSync('archive/media', { recursive: true });
+      fs.writeFileSync(`archive/media/${e.id}.${ext}`, Buffer.from(mm[2], 'base64'));
+      m.img = `media/${e.id}.${ext}`;
+    }
     if (typeof d.c === 'string') m.c = d.c.slice(0, 7);
     if (typeof d.e === 'string') m.e = d.e.slice(0, 16);
     if (isId(d.r)) { m.r = d.r; m.rq = String(d.rq || '').slice(0, 140); }
@@ -142,10 +151,13 @@ function stamp(sec) {
 const oneLine = (s) => String(s).replace(/\s*\n\s*/g, ' ⏎ ');
 
 const txt = sortedMsgs.map((m) => {
-  let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${oneLine(textOf(m))}${isEdited(m) ? ' (modifié)' : ''}`;
+  const parts = [];
+  if (textOf(m)) parts.push(oneLine(textOf(m)) + (isEdited(m) ? ' (modifié)' : ''));
+  if (m.img) parts.push(`Media(${stamp(m.at).replace(' ', '_')})`);
+  let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${parts.join(' ')}`;
   if (m.r) {
     const q = messages.get(m.r);
-    line += ` : (Replies to : "${oneLine(q ? textOf(q) : m.rq)}")`;
+    line += ` : (Replies to : "${oneLine(q ? (textOf(q) || 'Media') : m.rq)}")`;
   }
   return line;
 }).join('\n') + (sortedMsgs.length ? '\n' : '');

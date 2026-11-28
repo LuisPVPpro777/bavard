@@ -50,6 +50,8 @@ const cleanNick = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 24
 const validColor = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 const cleanEmoji = (e) => (typeof e === 'string' && e.length <= 16 && !/[\s<>"']/.test(e) ? e : '');
 const validImg = (s) => typeof s === 'string' && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 150000;
+const validMedia = (s) => typeof s === 'string' && (/^data:image\/(webp|jpeg|png|gif);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 400000 || /^media\/[0-9a-f]{64}\.(webp|jpg|png|gif)$/.test(s));
+const mediaSrc = (s) => (s.startsWith('data:') ? s : `https://raw.githubusercontent.com/${REPO}/main/archive/${s}`);
 const isId = (id) => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id);
 const truncate = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const onlyEmoji = (s) => s.length <= 24 && /^(\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s)+$/u.test(s) && !/^[\d#*\s]+$/.test(s);
@@ -132,11 +134,12 @@ function upsertProfile(p, d, at, withImg) {
   queueRender(); renderMembers();
 }
 function addMessage(o, status = '') {
-  if (!isId(o.id) || typeof o.m !== 'string' || !o.m.trim()) return false;
+  const img = validMedia(o.img) ? o.img : '';
+  if (!isId(o.id) || typeof (o.m ?? '') !== 'string' || (!String(o.m ?? '').trim() && !img)) return false;
   const known = messages.get(o.id);
   if (known) { if (known.status && !status) { known.status = ''; queueRender(); } return false; }
   messages.set(o.id, {
-    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: o.m.slice(0, 500), c: validColor(o.c) ? o.c : '',
+    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: String(o.m ?? '').slice(0, 500), img, c: validColor(o.c) ? o.c : '',
     e: cleanEmoji(o.e), a: !!o.a, r: isId(o.r) ? o.r : '', rq: typeof o.rq === 'string' ? o.rq.slice(0, 140) : '',
     at: Math.min(o.at, now() + 60), status,
   });
@@ -191,7 +194,7 @@ function msgHtml(m, first, reacts) {
     const q = messages.get(m.r);
     const qu = q ? who(q.pk, q) : null;
     ref = `<button class="ref" data-jump="${m.r}"><span class="ref-curve"></span>${qu ? avatarHtml(qu, 'xs') : ''}
-      <b style="color:${qu ? nameColor(qu.c) : 'inherit'}">${esc(qu ? '@' + qu.n : '↩')}</b><span>${esc(truncate(q ? textOf(q) : m.rq || 'message', 110))}</span></button>`;
+      <b style="color:${qu ? nameColor(qu.c) : 'inherit'}">${esc(qu ? '@' + qu.n : '↩')}</b><span>${esc(truncate(q ? (textOf(q) || '📷 Image') : m.rq || 'message', 110))}</span></button>`;
   }
   let chips = '';
   const rs = reacts.get(m.id);
@@ -202,13 +205,14 @@ function msgHtml(m, first, reacts) {
     }).join('') + '</div>';
   }
   const mine = m.pk === pk;
-  const big = onlyEmoji(text) ? ' big-emoji' : '';
+  const big = text && onlyEmoji(text) ? ' big-emoji' : '';
+  const media = m.img ? `<img class="media ${m.status}" src="${mediaSrc(m.img)}" alt="Image" loading="lazy" data-full>` : '';
   return `<div class="msg ${first ? 'first' : 'cont'}" data-id="${m.id}">${ref}
     <div class="row">
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
       <div class="content">
         ${first ? `<div class="head"><b class="name" style="color:${nameColor(u.c)}">${esc(u.n)}</b>${crown(u)}<time title="${dayFmt.format(m.at * 1000)}">${hm(m.at)}</time></div>` : ''}
-        <div class="text${big} ${m.status}">${linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}</div>
+        ${text || edited ? `<div class="text${big} ${m.status}">${linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}</div>` : ''}${media}
         ${chips}
       </div>
     </div>
@@ -336,15 +340,16 @@ function sendPresence(typing = false) {
 function sendProfile() {
   if (profile.nick) publish(sign(KIND_PROFILE, { ...me(), img: profile.img }, [['d', ROOM]])).catch(() => toast('Profil non envoyé (photo trop lourde ?)'));
 }
-async function sendMessage(text, reply) {
+async function sendMessage(text, reply, img = '') {
   const payload = { ...me(), m: text };
+  if (img) payload.img = img;
   const tags = [];
-  if (reply) { payload.r = reply.id; payload.rq = truncate(textOf(reply), 140); tags.push(['e', reply.id]); }
+  if (reply) { payload.r = reply.id; payload.rq = truncate(textOf(reply) || '📷 Image', 140); tags.push(['e', reply.id]); }
   const evt = sign(KIND_MSG, payload, tags);
   addMessage({ id: evt.id, pk, ...payload, at: evt.created_at }, 'pending');
   render(0);
   const m = messages.get(evt.id);
-  try { await publish(evt); m.status = ''; } catch { m.status = 'failed'; }
+  try { await publish(evt); m.status = ''; } catch { m.status = 'failed'; if (img) toast('Image refusée par les relais (trop lourde ?)'); }
   queueRender();
 }
 function sendEdit(msg, text) {
@@ -504,16 +509,137 @@ $('input').addEventListener('keydown', (e) => {
 $('composer').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('input').value.trim();
-  if (!text) return;
+  if (!text && !(attachment && mode?.type !== 'edit')) return;
   if (!profile.nick) { openProfile(); return; }
   $('input').value = '';
   lastTyping = 0;
-  if (mode?.type === 'edit') sendEdit(mode.msg, text);
-  else sendMessage(text, mode?.type === 'reply' ? mode.msg : null);
+  if (mode?.type === 'edit') { if (text) sendEdit(mode.msg, text); }
+  else { sendMessage(text, mode?.type === 'reply' ? mode.msg : null, attachment || ''); setAttachment(null); }
   delete $('input').dataset.editing;
   setMode(null);
   closePicker();
 });
+
+// ---------- images ----------
+let attachment = null;
+function setAttachment(url, info = '') {
+  attachment = url;
+  $('attachBar').hidden = !url;
+  if (url) { $('attachImg').src = url; $('attachInfo').textContent = info; $('input').focus(); }
+}
+async function compressImage(file) {
+  const bmp = await createImageBitmap(file);
+  const cv = document.createElement('canvas');
+  for (const max of [1280, 1024, 800, 640, 480, 360]) {
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    for (const q of [0.8, 0.65, 0.5, 0.35]) {
+      let url = cv.toDataURL('image/webp', q);
+      if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', q);
+      if (url.length < 90000) return url;
+    }
+  }
+  throw new Error('trop lourde');
+}
+async function pickImage(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  try {
+    const url = await compressImage(file);
+    setAttachment(url, `Image · ${Math.round(url.length * 0.75 / 1024)} Ko — Entrée pour envoyer`);
+  } catch { toast('Image illisible ou trop lourde'); }
+}
+$('imgInput').addEventListener('change', (e) => { pickImage(e.target.files[0]); e.target.value = ''; });
+$('attachCancel').addEventListener('click', () => setAttachment(null));
+$('input').addEventListener('paste', (e) => {
+  const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
+  if (f) { e.preventDefault(); pickImage(f); }
+});
+{
+  const center = document.querySelector('.center');
+  let depth = 0;
+  center.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { depth++; center.classList.add('drag'); } });
+  center.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; center.classList.remove('drag'); } });
+  center.addEventListener('dragover', (e) => e.preventDefault());
+  center.addEventListener('drop', (e) => { e.preventDefault(); depth = 0; center.classList.remove('drag'); pickImage(e.dataTransfer.files[0]); });
+}
+list.addEventListener('click', (e) => {
+  const img = e.target.closest('img[data-full]');
+  if (img) { e.stopPropagation(); $('lightboxImg').src = img.src; $('lightbox').hidden = false; }
+}, true);
+$('lightbox').addEventListener('click', () => { $('lightbox').hidden = true; });
+
+// ---------- export .zip (admin) ----------
+// conversation.txt :  DDMMYY HHMMSS : Nick : Message : (Replies to : "Message")
+//                     DDMMYY HHMMSS : Nick : Media(DDMMYY_HHMMSS)
+// medias/DDMMYY_HHMMSS.webp  (heure d'envoi, heure de Paris)
+const parisFmt = new Intl.DateTimeFormat('fr-FR', {
+  timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+function stamp(sec) {
+  const p = Object.fromEntries(parisFmt.formatToParts(new Date(sec * 1000)).map((x) => [x.type, x.value]));
+  return `${p.day}${p.month}${p.year} ${p.hour}${p.minute}${p.second}`;
+}
+function loadJSZip() {
+  if (window.JSZip) return Promise.resolve(window.JSZip);
+  return new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+    sc.onload = () => res(window.JSZip);
+    sc.onerror = rej;
+    document.head.appendChild(sc);
+  });
+}
+async function exportZip() {
+  if (!isAdmin) return;
+  const btn = $('exportBtn');
+  btn.disabled = true;
+  toast('Préparation de l’export…');
+  try {
+    const JSZip = await loadJSZip();
+    const zip = new JSZip();
+    const folder = zip.folder('medias');
+    const used = new Set();
+    const oneLine = (t) => String(t).replace(/\s*\n\s*/g, ' ⏎ ');
+    const lines = [];
+    let nMedia = 0, missing = 0;
+    for (const m of sortedMessages()) {
+      if (m.status === 'failed') continue;
+      const parts = [];
+      const text = textOf(m);
+      if (text) parts.push(oneLine(text) + (edits.get(m.id)?.pk === m.pk ? ' (modifié)' : ''));
+      if (m.img) {
+        const base = stamp(m.at).replace(' ', '_');
+        let name = base, i = 2;
+        while (used.has(name)) name = `${base}_${i++}`;
+        used.add(name);
+        try {
+          const blob = await (await fetch(mediaSrc(m.img))).blob();
+          const ext = (blob.type.split('/')[1] || 'webp').replace('jpeg', 'jpg');
+          folder.file(`${name}.${ext}`, blob);
+          nMedia++;
+        } catch { missing++; }
+        parts.push(`Media(${name})`);
+      }
+      let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${parts.join(' ')}`;
+      if (m.r) {
+        const q = messages.get(m.r);
+        line += ` : (Replies to : "${oneLine(q ? (textOf(q) || 'Media') : m.rq)}")`;
+      }
+      lines.push(line);
+    }
+    zip.file('conversation.txt', lines.join('\r\n') + '\r\n');
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `bavard_${stamp(now()).replace(' ', '_')}.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`Export prêt : ${lines.length} messages, ${nMedia} médias${missing ? ` (${missing} introuvables)` : ''}`);
+  } catch { toast('Export impossible'); }
+  btn.disabled = false;
+}
+$('exportBtn').addEventListener('click', exportZip);
 
 // ---------- profil (modale) ----------
 let draft = { ...profile };
@@ -640,6 +766,7 @@ async function sha256(s) { return toHex(new Uint8Array(await crypto.subtle.diges
 function startChat(h) {
   isAdmin = h === ADMIN_HASH;
   $('adminBadge').hidden = !isAdmin;
+  $('exportBtn').hidden = !isAdmin;
   connect();
   if (profile.nick) { sendPresence(); sendProfile(); } else openProfile();
   renderMembers();
