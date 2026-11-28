@@ -666,15 +666,32 @@ async function exportZip() {
 $('exportBtn').addEventListener('click', exportZip);
 
 // ---------- notifications push (relais Cloudflare) ----------
-// Deux adresses pour le même relais : si l'une est bloquée par le fournisseur d'accès, on essaie l'autre
-const PUSH_APIS = ['https://bavard-push.pages.dev', 'https://bavard-push.bavard-push.workers.dev'];
-let PUSH_API = PUSH_APIS[0];
+// Plusieurs adresses pour le même relais : si un fournisseur d'accès bloque Cloudflare
+// (ex. Espagne pendant les matchs), on passe par le secours Vercel.
+const PUSH_APIS = ['https://bavard-push.pages.dev', 'https://bavard-push.bavard-push.workers.dev', 'https://bavard-relay.vercel.app'];
+let PUSH_API = null;
+// Au démarrage, on teste toutes les adresses en même temps et on garde la première qui répond
+let relayProbe = null;
+function probeRelay() {
+  relayProbe = relayProbe || new Promise((resolve) => {
+    let left = PUSH_APIS.length;
+    for (const base of PUSH_APIS) {
+      const ctl = new AbortController();
+      setTimeout(() => ctl.abort(), 6000);
+      fetch(base + '/', { signal: ctl.signal }).then((r) => r.json()).then((d) => {
+        if (d && d.ok && !PUSH_API) { PUSH_API = base; resolve(base); }
+      }).catch(() => {}).finally(() => { if (--left === 0 && !PUSH_API) resolve(null); });
+    }
+  });
+  return relayProbe;
+}
 async function relayFetch(path, opts = {}) {
-  const order = [PUSH_API, ...PUSH_APIS.filter((u) => u !== PUSH_API)];
+  await probeRelay();
+  const order = [...new Set([PUSH_API, ...PUSH_APIS].filter(Boolean))];
   let lastErr;
   for (const base of order) {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 7000);
+    const t = setTimeout(() => ctl.abort(), 8000);
     try {
       const r = await fetch(base + path, { ...opts, signal: ctl.signal });
       clearTimeout(t);
@@ -684,6 +701,7 @@ async function relayFetch(path, opts = {}) {
   }
   throw lastErr;
 }
+probeRelay();
 const VAPID_PUBLIC = 'BKtUpOp6mXA_TiLf0H0TC3L7PxmpGNgS5vX7ej0zApDnSsqW0Ziwmr9B2eGlMK-7EOVRMbEaFj3ErNUYsPn85QE';
 const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

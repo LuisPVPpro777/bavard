@@ -3,3 +3,4 @@ node_modules/
 /package-lock.json
 push-worker/.vapid.json
 push-worker/.wrangler/
+relay-vercel/.vercel/
