@@ -140,6 +140,11 @@ export default {
     const url = new URL(req.url);
     const { pathname } = url;
     if (req.method === 'GET' && pathname === '/gifs') return gifs(req, env, ctx, url);
+    if (req.method === 'GET' && pathname === '/status') {
+      // Diagnostic : quels services de notification sont inscrits (sans aucune donnée secrète)
+      const subs = await getSubs(env);
+      return json(req, { ok: true, devices: Object.entries(subs).map(([e, s]) => ({ service: new URL(e).host, pk: s.pk.slice(0, 8), minutes: Math.round((Date.now() - s.at) / 60000) })) });
+    }
     if (req.method !== 'POST') return json(req, { ok: true, service: 'bavard-push' });
     let body;
     try { body = await req.json(); } catch { return json(req, { error: 'json' }, 400); }
@@ -153,6 +158,25 @@ export default {
       const entries = Object.entries(subs).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_SUBS);
       await putSubs(env, Object.fromEntries(entries));
       return json(req, { ok: true });
+    }
+
+    if (pathname === '/test') {
+      // Envoie une notification de test à UN appareil (celui qui vient de s'inscrire)
+      const subs = await getSubs(env);
+      const s = typeof body.endpoint === 'string' ? subs[body.endpoint] : null;
+      if (!s) return json(req, { error: 'unknown' }, 404);
+      const payload = JSON.stringify({ title: 'Bavard', body: '✅ Les notifications fonctionnent sur cet appareil !', url: SITE, force: true });
+      let status = 0, detail = '';
+      try {
+        const res = await fetch(body.endpoint, {
+          method: 'POST',
+          headers: { Authorization: await vapidHeader(body.endpoint, env), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '600', Urgency: 'high' },
+          body: await encryptPayload({ endpoint: body.endpoint, ...s }, payload),
+        });
+        status = res.status;
+        if (status >= 300) detail = (await res.text()).slice(0, 200);
+      } catch (err) { detail = String(err).slice(0, 200); }
+      return json(req, { ok: status >= 200 && status < 300, status, detail, service: new URL(body.endpoint).host });
     }
 
     if (pathname === '/unsubscribe') {

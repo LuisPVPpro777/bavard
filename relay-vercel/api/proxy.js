@@ -21,7 +21,7 @@ export default async function handler(req) {
 
   const url = new URL(req.url);
   const path = url.searchParams.get('p') || '/';
-  if (!/^\/(gifs|subscribe|unsubscribe|notify)?$/.test(path)) {
+  if (!/^\/(gifs|subscribe|unsubscribe|notify|test|status)?$/.test(path)) {
     return new Response(JSON.stringify({ error: 'not found' }), { status: 404, headers: { 'Content-Type': 'application/json', ...cors(origin) } });
   }
   url.searchParams.delete('p');

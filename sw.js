@@ -8,7 +8,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil((async () => {
     // Pas de notification si le chat est déjà ouvert et visible
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (wins.some((w) => w.visibilityState === 'visible' && w.focused)) return;
+    if (!data.force && wins.some((w) => w.visibilityState === 'visible' && w.focused)) return;
     await self.registration.showNotification(data.title || 'Bavard', {
       body: data.body || 'Nouveau message',
       icon: 'icon-192.png',

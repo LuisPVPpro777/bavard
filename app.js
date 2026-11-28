@@ -63,7 +63,7 @@ const hm = (s) => timeFmt.format(s * 1000);
 function parseJson(s) { try { const d = JSON.parse(s); return d && typeof d === 'object' ? d : null; } catch { return null; } }
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 1800);
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, Math.max(1800, msg.length * 60));
 }
 
 // ---------- identité + profil (enregistrés sur l'appareil) ----------
@@ -745,11 +745,30 @@ async function enablePush() {
     swReg = swReg || await navigator.serviceWorker.register('sw.js');
     await navigator.serviceWorker.ready;
     let sub = await swReg.pushManager.getSubscription();
-    if (!sub) sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUBLIC) });
-    await postPush('/subscribe', { pk, sub: sub.toJSON() });
+    let step = 'inscription auprès du navigateur';
+    if (!sub) {
+      try { sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUBLIC) }); }
+      catch (err) { throw Object.assign(err, { step }); }
+    }
+    step = 'connexion au relais';
+    try { await postPush('/subscribe', { pk, sub: sub.toJSON() }); } catch (err) { throw Object.assign(err, { step }); }
     setBell(true);
-    toast('🔔 Notifications activées !');
-  } catch { toast('Impossible d’activer les notifications'); }
+    toast('🔔 Notifications activées ! Envoi d\u2019un test…');
+    // Test immédiat : une notification doit apparaître sur cet appareil
+    try {
+      const r = await (await relayFetch('/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) })).json();
+      if (!r.ok) toast(`Test refusé par ${r.service || 'le service'} (${r.status || '?'}) ${r.detail || ''}`.trim());
+    } catch {}
+  } catch (err) {
+    const msg = String(err?.message || err || '');
+    const brave = /push service error|Registration failed/i.test(msg) || !!navigator.brave;
+    if (brave && err?.step === 'inscription auprès du navigateur') {
+      toast('Brave bloque les notifications : active « Utiliser les services Google pour la messagerie push » dans brave://settings/privacy puis réessaie');
+    } else {
+      toast(`Notifications impossibles (${err?.step || 'erreur'}) : ${msg.slice(0, 120)}`);
+    }
+    console.error('[notifications]', err);
+  }
 }
 async function disablePush() {
   try {
