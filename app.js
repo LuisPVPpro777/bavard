@@ -102,7 +102,7 @@ function who(p, snap) {
 function avatarHtml(u, size = '') {
   if (u.img) return `<img class="avatar ${size}" src="${u.img}" alt="">`;
   const e = u.e;
-  return `<div class="avatar ${size}${e ? ' emoji' : ''}" style="background:${e ? 'var(--panel-2)' : u.c}">${esc(e || (u.n || '?')[0])}</div>`;
+  return `<div class="avatar ${size}${e ? ' emoji' : ''}" style="background:${u.c}">${esc(e || (u.n || '?')[0])}</div>`;
 }
 // Couleur de nom lisible : éclaircit (thème sombre) ou fonce (thème clair) si besoin
 function nameColor(c) {
