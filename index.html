@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bavard — chat global</title>
+  <meta name="description" content="Un seul chat, pour tout le monde. Pas d'inscription.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">💬</span>
+        <div>
+          <h1>Bavard</h1>
+          <p class="sub"><span class="dot" id="statusDot"></span><span id="statusText">Connexion…</span></p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="pill" id="usersToggle" title="Voir qui est en ligne">
+          <span class="live"></span><span id="onlineCount">0</span> en ligne
+        </button>
+        <button class="pill ghost" id="nickBtn" title="Changer de pseudo">@<span id="nickLabel">…</span></button>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="chat">
+        <div class="messages" id="messages" aria-live="polite">
+          <div class="empty" id="empty">
+            <div class="empty-emoji">👋</div>
+            <p>Chargement des messages…</p>
+          </div>
+        </div>
+        <button class="jump" id="jumpBtn" hidden>↓ Nouveaux messages</button>
+        <div class="typing" id="typing"></div>
+        <form class="composer" id="composer" autocomplete="off">
+          <input id="input" maxlength="500" placeholder="Écris un message…  (/nick pseudo)" enterkeyhint="send">
+          <button type="submit" id="sendBtn" aria-label="Envoyer">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+          </button>
+        </form>
+      </section>
+
+      <aside class="users" id="users">
+        <h2>En ligne</h2>
+        <ul id="userList"></ul>
+      </aside>
+    </main>
+  </div>
+
+  <div class="modal" id="joinModal">
+    <form class="card" id="joinForm">
+      <div class="card-emoji">💬</div>
+      <h2>Bienvenue sur Bavard</h2>
+      <p>Un seul chat, pour tout le monde. Choisis un pseudo et c'est parti.</p>
+      <input id="nickInput" maxlength="24" placeholder="Ton pseudo" required autofocus>
+      <button type="submit">Rejoindre le chat</button>
+      <small>Les messages sont publics.</small>
+    </form>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
