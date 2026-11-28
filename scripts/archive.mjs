@@ -102,7 +102,8 @@ for (const e of results.flat()) {
   if (e.kind === KIND_MSG) {
     const text = typeof d.m === 'string' ? d.m.slice(0, 500) : '';
     const mm = typeof d.img === 'string' && d.img.match(/^data:image\/(webp|jpeg|png|gif);base64,([A-Za-z0-9+/=]+)$/);
-    if (!text.trim() && !mm) continue;
+    const gif = typeof d.gif === 'string' && /^https:\/\/(media\d*|i)\.giphy\.com\/[^\s"'<>]+$/.test(d.gif) ? d.gif : '';
+    if (!text.trim() && !mm && !gif) continue;
     const m = { id: e.id, pk: e.pubkey, at: e.created_at, n: String(d.n || 'anonyme').slice(0, 24), m: text };
     if (mm) {
       // L'image devient un vrai fichier dans le dépôt : archive/media/<id>.<ext>
@@ -110,6 +111,18 @@ for (const e of results.flat()) {
       fs.mkdirSync('archive/media', { recursive: true });
       fs.writeFileSync(`archive/media/${e.id}.${ext}`, Buffer.from(mm[2], 'base64'));
       m.img = `media/${e.id}.${ext}`;
+    } else if (gif) {
+      // Le GIF est aussi copié dans le dépôt pour ne jamais disparaître
+      m.gif = gif;
+      try {
+        const r = await fetch(gif);
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (r.ok && buf.length < 8e6) {
+          fs.mkdirSync('archive/media', { recursive: true });
+          fs.writeFileSync(`archive/media/${e.id}.gif`, buf);
+          m.img = `media/${e.id}.gif`;
+        }
+      } catch {}
     }
     if (typeof d.c === 'string') m.c = d.c.slice(0, 7);
     if (typeof d.e === 'string') m.e = d.e.slice(0, 16);
@@ -153,7 +166,7 @@ const oneLine = (s) => String(s).replace(/\s*\n\s*/g, ' ⏎ ');
 const txt = sortedMsgs.map((m) => {
   const parts = [];
   if (textOf(m)) parts.push(oneLine(textOf(m)) + (isEdited(m) ? ' (modifié)' : ''));
-  if (m.img) parts.push(`Media(${stamp(m.at).replace(' ', '_')})`);
+  if (m.img || m.gif) parts.push(`Media(${stamp(m.at).replace(' ', '_')})`);
   let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${parts.join(' ')}`;
   if (m.r) {
     const q = messages.get(m.r);

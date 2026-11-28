@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=11">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -51,6 +51,7 @@
           <div class="replybar-text" id="replyBarText"></div>
           <button type="button" id="replyCancel" aria-label="Annuler">✕</button>
         </div>
+        <div class="suggest" id="suggest" hidden></div>
         <div class="attachbar" id="attachBar" hidden>
           <img id="attachImg" alt="">
           <span id="attachInfo">Image</span>
@@ -58,7 +59,8 @@
         </div>
         <form class="composer" id="composer" autocomplete="off">
           <button type="button" class="icon-btn" id="emojiBtn" title="Emojis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01" stroke-width="3"/></svg></button>
-          <input id="input" maxlength="500" placeholder="Écris ton message…" enterkeyhint="send">
+          <input id="input" maxlength="500" placeholder="Écris ton message…  ( / pour les commandes)" enterkeyhint="send">
+          <button type="button" class="icon-btn gif-btn" id="gifBtn" title="GIF">GIF</button>
           <label class="icon-btn" id="imgBtn" title="Envoyer une image"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><input type="file" id="imgInput" accept="image/*" hidden></label>
           <button type="submit" class="send" aria-label="Envoyer"><svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6V10l12.6 2-12.6 2z" fill="currentColor" stroke="none"/></svg></button>
         </form>
@@ -74,6 +76,11 @@
   <div class="scrim" id="scrim"></div>
 
   <div class="picker-pop" id="pickerPop" hidden></div>
+  <div class="gif-pop" id="gifPop" hidden>
+    <input id="gifSearch" placeholder="Rechercher un GIF…" autocomplete="off">
+    <div class="gif-grid" id="gifGrid"></div>
+    <div class="gif-credit">Propulsé par GIPHY</div>
+  </div>
   <div class="toast" id="toast" hidden></div>
 
   <!-- Profil -->
@@ -116,6 +123,30 @@
     </div>
   </div>
 
+  <!-- Cadeau -->
+  <div class="modal" id="giftModal" hidden>
+    <form class="card gift-form" id="giftForm">
+      <div class="gift-preview" id="giftPreview">🎁</div>
+      <h2>Offrir un cadeau</h2>
+      <label class="field-label" for="giftTo">Pour</label>
+      <select id="giftTo" class="field"></select>
+      <label class="field-label" for="giftMsg">Message</label>
+      <textarea id="giftMsg" class="field" rows="3" maxlength="500" placeholder="Ton petit mot… (ou juste une image)"></textarea>
+      <div class="gift-img-row">
+        <label class="link-btn gift-img-btn">📷 Ajouter une image<input type="file" id="giftImgInput" accept="image/*" hidden></label>
+        <span id="giftImgWrap" hidden><img id="giftImgThumb" alt=""><button type="button" class="link-btn" id="giftImgRemove">retirer</button></span>
+      </div>
+      <div class="picker-label">Couleur de la surprise</div>
+      <div class="swatches" id="giftColors"></div>
+      <div class="picker-label">Emoji du cadeau</div>
+      <div class="emojis" id="giftEmojis"></div>
+      <div class="gift-actions">
+        <button type="button" class="ghost-btn" id="giftCancel">Annuler</button>
+        <button type="submit" class="primary">Envoyer 🎁</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Statistiques -->
   <div class="modal" id="statsModal" hidden>
     <div class="card">
@@ -138,6 +169,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=11"></script>
 </body>
 </html>

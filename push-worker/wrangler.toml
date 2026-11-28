@@ -1,7 +1,8 @@
+# Relais Bavard, déployé sur Cloudflare Pages (adresse *.pages.dev)
+# Déploiement : npx wrangler pages deploy
 name = "bavard-push"
-main = "src/index.js"
+pages_build_output_dir = "./dist"
 compatibility_date = "2026-10-01"
-workers_dev = true
 
 [vars]
 VAPID_PUBLIC = "BKtUpOp6mXA_TiLf0H0TC3L7PxmpGNgS5vX7ej0zApDnSsqW0Ziwmr9B2eGlMK-7EOVRMbEaFj3ErNUYsPn85QE"
@@ -10,4 +11,4 @@ VAPID_PUBLIC = "BKtUpOp6mXA_TiLf0H0TC3L7PxmpGNgS5vX7ej0zApDnSsqW0Ziwmr9B2eGlMK-7
 binding = "SUBS"
 id = "304feee3c6534e7b97a1363e15423648"
 
-# Secret (pas dans le dépôt) : VAPID_PRIVATE_JWK — voir .vapid.json en local
+# Secrets (pas dans le dépôt) : VAPID_PRIVATE_JWK (voir .vapid.json en local), GIPHY_KEY

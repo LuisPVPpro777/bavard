@@ -7,6 +7,7 @@ import { verifyEvent } from 'nostr-tools/pure';
 
 const ROOM = 'bavard-global-chat-v1';
 const KIND_MSG = 4269;
+const KIND_ACTION = 4272;
 const SITE = 'https://luispvppro777.github.io/bavard/';
 const ALLOWED_ORIGINS = ['https://luispvppro777.github.io', 'http://localhost:8080'];
 const SUBS_KEY = 'subs';
@@ -97,7 +98,7 @@ function cors(req) {
   const origin = req.headers.get('Origin') || '';
   return {
     'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Max-Age': '86400',
   };
@@ -108,10 +109,37 @@ const putSubs = (env, subs) => env.SUBS.put(SUBS_KEY, JSON.stringify(subs));
 const isHex64 = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 const seen = new Set();
 
+// Recherche GIF (GIPHY) — la clé reste secrète côté relais, résultats mis en cache 10 min
+async function gifs(req, env, ctx, url) {
+  if (!env.GIPHY_KEY) return json(req, { error: 'nokey' }, 503);
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 50);
+  const cacheKey = new Request('https://cache.bavard-push/gifs?q=' + encodeURIComponent(q.toLowerCase()));
+  const cache = caches.default;
+  let res = await cache.match(cacheKey);
+  if (!res) {
+    const api = q
+      ? `https://api.giphy.com/v1/gifs/search?api_key=${env.GIPHY_KEY}&q=${encodeURIComponent(q)}&limit=30&rating=pg-13&lang=fr`
+      : `https://api.giphy.com/v1/gifs/trending?api_key=${env.GIPHY_KEY}&limit=30&rating=pg-13`;
+    const r = await fetch(api);
+    if (!r.ok) return json(req, { error: 'giphy', status: r.status }, 502);
+    const data = await r.json();
+    const results = (data.data || []).map((g) => {
+      const im = g.images || {};
+      const prev = im.fixed_width || im.fixed_width_small || {};
+      return { id: g.id, title: g.title || '', url: (im.downsized_medium || im.downsized || im.original || {}).url, preview: prev.url, w: +prev.width || 200, h: +prev.height || 150 };
+    }).filter((g) => g.url && g.preview).map((g) => ({ ...g, url: g.url.split('?')[0], preview: g.preview.split('?')[0] }));
+    res = new Response(JSON.stringify({ results }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=600' } });
+    ctx.waitUntil(cache.put(cacheKey, res.clone()));
+  }
+  return new Response(await res.text(), { headers: { 'Content-Type': 'application/json', ...cors(req) } });
+}
+
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
-    const { pathname } = new URL(req.url);
+    const url = new URL(req.url);
+    const { pathname } = url;
+    if (req.method === 'GET' && pathname === '/gifs') return gifs(req, env, ctx, url);
     if (req.method !== 'POST') return json(req, { ok: true, service: 'bavard-push' });
     let body;
     try { body = await req.json(); } catch { return json(req, { error: 'json' }, 400); }
@@ -136,7 +164,7 @@ export default {
     if (pathname === '/notify') {
       const e = body.event;
       // Seuls de vrais messages du chat, signés et récents, déclenchent une notification
-      if (!e || e.kind !== KIND_MSG || !e.tags?.some((t) => t[0] === 't' && t[1] === ROOM)) return json(req, { error: 'event' }, 400);
+      if (!e || (e.kind !== KIND_MSG && e.kind !== KIND_ACTION) || !e.tags?.some((t) => t[0] === 't' && t[1] === ROOM)) return json(req, { error: 'event' }, 400);
       if (Math.abs(Date.now() / 1000 - e.created_at) > 300) return json(req, { error: 'old' }, 400);
       if (seen.has(e.id)) return json(req, { ok: true, dup: true });
       if (!verifyEvent(e)) return json(req, { error: 'signature' }, 400);
@@ -147,15 +175,23 @@ export default {
       try { d = JSON.parse(e.content); } catch {}
       const nick = String(d.n || 'Quelqu\'un').slice(0, 24);
       const text = typeof d.m === 'string' && d.m.trim() ? d.m.trim() : '';
-      const payload = JSON.stringify({
+      const isAction = e.kind === KIND_ACTION;
+      if (isAction && !(d.type === 'kiss' || d.type === 'gift')) return json(req, { error: 'action' }, 400);
+      const payload = isAction ? JSON.stringify({
+        title: d.type === 'gift' ? '🎁 Un cadeau t\'attend !' : '💋 Bisou !',
+        body: d.type === 'gift' ? `${nick} t'a envoyé un cadeau. Viens l'ouvrir !` : `${nick} t'a fait un bisou`,
+        url: SITE,
+        id: e.id,
+      }) : JSON.stringify({
         title: nick,
-        body: text ? (text.length > 140 ? text.slice(0, 139) + '…' : text) + (d.img ? ' 📷' : '') : d.img ? '📷 Image' : 'Nouveau message',
+        body: text ? (text.length > 140 ? text.slice(0, 139) + '…' : text) + (d.img ? ' 📷' : '') : d.img ? '📷 Image' : d.gif ? '🎞️ GIF' : 'Nouveau message',
         url: SITE,
         id: e.id,
       });
 
       const subs = await getSubs(env);
-      const targets = Object.entries(subs).filter(([, s]) => s.pk !== e.pubkey);
+      // Bisou / cadeau : seulement la personne visée. Message : tout le monde sauf l'auteur.
+      const targets = Object.entries(subs).filter(([, s]) => s.pk !== e.pubkey && (!isAction || s.pk === d.to));
       const results = await Promise.all(targets.map(async ([endpoint, s]) => {
         try { return [endpoint, await sendPush({ endpoint, ...s }, payload, env)]; } catch { return [endpoint, 0]; }
       }));

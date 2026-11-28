@@ -9,6 +9,7 @@ const REPO = 'LuisPVPpro777/bavard';
 const KIND_MSG = 4269;        // message
 const KIND_REACT = 4270;      // réaction
 const KIND_EDIT = 4271;       // modification d'un message
+const KIND_ACTION = 4272;     // action (bisou…)
 const KIND_PROFILE = 34269;   // profil (remplaçable : nom, couleur, emoji, photo)
 const KIND_PRESENCE = 24269;  // présence / "écrit…" (éphémère)
 const HISTORY = 300;
@@ -52,6 +53,7 @@ const cleanEmoji = (e) => (typeof e === 'string' && e.length <= 16 && !/[\s<>"']
 const validImg = (s) => typeof s === 'string' && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 150000;
 const validMedia = (s) => typeof s === 'string' && (/^data:image\/(webp|jpeg|png|gif);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 400000 || /^media\/[0-9a-f]{64}\.(webp|jpg|png|gif)$/.test(s));
 const mediaSrc = (s) => (s.startsWith('data:') ? s : `https://raw.githubusercontent.com/${REPO}/main/archive/${s}`);
+const validGif = (s) => typeof s === 'string' && s.length < 500 && /^https:\/\/(media\d*|i)\.giphy\.com\/[^\s\"'<>]+$/.test(s);
 const isId = (id) => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id);
 const truncate = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const onlyEmoji = (s) => s.length <= 24 && /^(\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s)+$/u.test(s) && !/^[\d#*\s]+$/.test(s);
@@ -135,11 +137,12 @@ function upsertProfile(p, d, at, withImg) {
 }
 function addMessage(o, status = '') {
   const img = validMedia(o.img) ? o.img : '';
-  if (!isId(o.id) || typeof (o.m ?? '') !== 'string' || (!String(o.m ?? '').trim() && !img)) return false;
+  const gif = validGif(o.gif) ? o.gif : '';
+  if (!isId(o.id) || typeof (o.m ?? '') !== 'string' || (!String(o.m ?? '').trim() && !img && !gif)) return false;
   const known = messages.get(o.id);
   if (known) { if (known.status && !status) { known.status = ''; queueRender(); } return false; }
   messages.set(o.id, {
-    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: String(o.m ?? '').slice(0, 500), img, c: validColor(o.c) ? o.c : '',
+    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: String(o.m ?? '').slice(0, 500), img, gif, c: validColor(o.c) ? o.c : '',
     e: cleanEmoji(o.e), a: !!o.a, r: isId(o.r) ? o.r : '', rq: typeof o.rq === 'string' ? o.rq.slice(0, 140) : '',
     at: Math.min(o.at, now() + 60), status,
   });
@@ -194,7 +197,7 @@ function msgHtml(m, first, reacts) {
     const q = messages.get(m.r);
     const qu = q ? who(q.pk, q) : null;
     ref = `<button class="ref" data-jump="${m.r}"><span class="ref-curve"></span>${qu ? avatarHtml(qu, 'xs') : ''}
-      <b style="color:${qu ? nameColor(qu.c) : 'inherit'}">${esc(qu ? '@' + qu.n : '↩')}</b><span>${esc(truncate(q ? (textOf(q) || '📷 Image') : m.rq || 'message', 110))}</span></button>`;
+      <b style="color:${qu ? nameColor(qu.c) : 'inherit'}">${esc(qu ? '@' + qu.n : '↩')}</b><span>${esc(truncate(q ? (textOf(q) || (q.gif && !q.img ? 'GIF' : '📷 Image')) : m.rq || 'message', 110))}</span></button>`;
   }
   let chips = '';
   const rs = reacts.get(m.id);
@@ -206,7 +209,8 @@ function msgHtml(m, first, reacts) {
   }
   const mine = m.pk === pk;
   const big = text && onlyEmoji(text) ? ' big-emoji' : '';
-  const media = m.img ? `<img class="media ${m.status}" src="${mediaSrc(m.img)}" alt="Image" loading="lazy" data-full>` : '';
+  const msrc = m.img ? mediaSrc(m.img) : m.gif;
+  const media = msrc ? `<img class="media${m.gif && !m.img ? ' gif' : ''} ${m.status}" src="${esc(msrc)}" alt="${m.gif ? 'GIF' : 'Image'}" loading="lazy" data-full>` : '';
   return `<div class="msg ${first ? 'first' : 'cont'}" data-id="${m.id}">${ref}
     <div class="row">
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
@@ -246,6 +250,20 @@ function render(keepFromBottom = null) {
       lastDay = d;
       prev = null;
       html += `<div class="day">${d === new Date().toDateString() ? "Aujourd'hui" : dayFmt.format(it.at * 1000)}</div>`;
+    }
+    if (it.t === 's' && it.s.kind === 'gift') {
+      const a = who(it.s.pk, { n: it.s.n }), b = who(it.s.to, { n: it.s.toN });
+      const mine = it.s.pk === pk || it.s.to === pk;
+      const unopened = it.s.to === pk && !openedGifts.has(it.s.id.slice(3));
+      html += `<div class="sys gift"><span>${esc(it.s.gift?.emoji || '🎁')} <b style="color:${nameColor(a.c)}">${esc(a.n)}</b> a envoyé un cadeau à <b style="color:${nameColor(b.c)}">${esc(b.n)}</b>${mine ? `<button type="button" class="sys-btn" data-gift="${it.s.id.slice(3)}">${unopened ? 'Ouvrir' : 'Voir'}</button>` : ''}</span><time>${hm(it.at)}</time></div>`;
+      prev = null;
+      continue;
+    }
+    if (it.t === 's' && it.s.kind === 'kiss') {
+      const a = who(it.s.pk, { n: it.s.n }), b = who(it.s.to, { n: it.s.toN });
+      html += `<div class="sys kiss"><span>💋 <b style="color:${nameColor(a.c)}">${esc(a.n)}</b> a envoyé un bisou à <b style="color:${nameColor(b.c)}">${esc(b.n)}</b></span><time>${hm(it.at)}</time></div>`;
+      prev = null;
+      continue;
     }
     if (it.t === 's') {
       const u = who(it.s.pk);
@@ -309,6 +327,7 @@ function onEvent(e) {
     }
     case KIND_REACT: addReaction({ msg: tagValue(e, 'e'), pk: e.pubkey, x: d.x, on: d.on, at: e.created_at }); break;
     case KIND_EDIT: addEdit({ msg: tagValue(e, 'e'), pk: e.pubkey, m: d.m, at: e.created_at }); break;
+    case KIND_ACTION: onAction(e, d); break;
     case KIND_PROFILE: if (e.pubkey !== pk) upsertProfile(e.pubkey, d, e.created_at, true); break;
     case KIND_PRESENCE: {
       if (now() - e.created_at > ONLINE_TTL) return;
@@ -340,11 +359,12 @@ function sendPresence(typing = false) {
 function sendProfile() {
   if (profile.nick) publish(sign(KIND_PROFILE, { ...me(), img: profile.img }, [['d', ROOM]])).catch(() => toast('Profil non envoyé (photo trop lourde ?)'));
 }
-async function sendMessage(text, reply, img = '') {
+async function sendMessage(text, reply, img = '', gif = '') {
   const payload = { ...me(), m: text };
   if (img) payload.img = img;
+  if (gif) payload.gif = gif;
   const tags = [];
-  if (reply) { payload.r = reply.id; payload.rq = truncate(textOf(reply) || '📷 Image', 140); tags.push(['e', reply.id]); }
+  if (reply) { payload.r = reply.id; payload.rq = truncate(textOf(reply) || (reply.gif && !reply.img ? 'GIF' : '📷 Image'), 140); tags.push(['e', reply.id]); }
   const evt = sign(KIND_MSG, payload, tags);
   addMessage({ id: evt.id, pk, ...payload, at: evt.created_at }, 'pending');
   render(0);
@@ -380,7 +400,7 @@ async function loadArchive() {
 function connect() {
   pool.subscribeMany(RELAYS, [
     { kinds: [KIND_MSG], '#t': [ROOM], limit: HISTORY },
-    { kinds: [KIND_REACT, KIND_EDIT], '#t': [ROOM], limit: 2000 },
+    { kinds: [KIND_REACT, KIND_EDIT, KIND_ACTION], '#t': [ROOM], limit: 2000 },
     { kinds: [KIND_PROFILE], '#t': [ROOM] },
     { kinds: [KIND_PRESENCE], '#t': [ROOM], since: now() - ONLINE_TTL },
   ], {
@@ -476,6 +496,8 @@ list.addEventListener('click', (e) => {
   if (act === 'reply') { setMode({ type: 'reply', msg: messages.get(id) }); return; }
   if (act === 'edit') { setMode({ type: 'edit', msg: messages.get(id) }); return; }
   if (act === 'react') { openPicker(e.target.closest('[data-act]'), { type: 'react', id }); return; }
+  const giftBtn = e.target.closest('[data-gift]');
+  if (giftBtn) { const gid = giftBtn.dataset.gift; const s = systems.find((x) => x.id === 'act' + gid); if (s && !giftShowing) playGift(gid, s.to === pk && !openedGifts.has(gid)); return; }
   const quick = e.target.closest('[data-quick]');
   if (quick) { toggleReaction(id, quick.dataset.quick); return; }
   const chip = e.target.closest('[data-react]');
@@ -513,6 +535,8 @@ $('composer').addEventListener('submit', (e) => {
   if (!profile.nick) { openProfile(); return; }
   $('input').value = '';
   lastTyping = 0;
+  $('suggest').hidden = true;
+  if (mode?.type !== 'edit' && !attachment && text.startsWith('/') && runCommand(text)) { setMode(null); return; }
   if (mode?.type === 'edit') { if (text) sendEdit(mode.msg, text); }
   else { sendMessage(text, mode?.type === 'reply' ? mode.msg : null, attachment || ''); setAttachment(null); }
   delete $('input').dataset.editing;
@@ -608,13 +632,13 @@ async function exportZip() {
       const parts = [];
       const text = textOf(m);
       if (text) parts.push(oneLine(text) + (edits.get(m.id)?.pk === m.pk ? ' (modifié)' : ''));
-      if (m.img) {
+      if (m.img || m.gif) {
         const base = stamp(m.at).replace(' ', '_');
         let name = base, i = 2;
         while (used.has(name)) name = `${base}_${i++}`;
         used.add(name);
         try {
-          const blob = await (await fetch(mediaSrc(m.img))).blob();
+          const blob = await (await fetch(m.img ? mediaSrc(m.img) : m.gif)).blob();
           const ext = (blob.type.split('/')[1] || 'webp').replace('jpeg', 'jpg');
           folder.file(`${name}.${ext}`, blob);
           nMedia++;
@@ -642,7 +666,24 @@ async function exportZip() {
 $('exportBtn').addEventListener('click', exportZip);
 
 // ---------- notifications push (relais Cloudflare) ----------
-const PUSH_API = 'https://bavard-push.bavard-push.workers.dev';
+// Deux adresses pour le même relais : si l'une est bloquée par le fournisseur d'accès, on essaie l'autre
+const PUSH_APIS = ['https://bavard-push.pages.dev', 'https://bavard-push.bavard-push.workers.dev'];
+let PUSH_API = PUSH_APIS[0];
+async function relayFetch(path, opts = {}) {
+  const order = [PUSH_API, ...PUSH_APIS.filter((u) => u !== PUSH_API)];
+  let lastErr;
+  for (const base of order) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 7000);
+    try {
+      const r = await fetch(base + path, { ...opts, signal: ctl.signal });
+      clearTimeout(t);
+      PUSH_API = base;
+      return r;
+    } catch (e) { clearTimeout(t); lastErr = e; }
+  }
+  throw lastErr;
+}
 const VAPID_PUBLIC = 'BKtUpOp6mXA_TiLf0H0TC3L7PxmpGNgS5vX7ej0zApDnSsqW0Ziwmr9B2eGlMK-7EOVRMbEaFj3ErNUYsPn85QE';
 const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -660,7 +701,7 @@ const b64uToBytes = (s) => {
   return Uint8Array.from(t, (c) => c.charCodeAt(0));
 };
 async function postPush(path, body) {
-  const r = await fetch(PUSH_API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await relayFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(path + ' ' + r.status);
   return r.json();
 }
@@ -704,7 +745,464 @@ $('bellBtn').addEventListener('click', () => ($('bellBtn').classList.contains('o
 $('iosClose').addEventListener('click', () => { $('iosModal').hidden = true; });
 // Prévient le relais qu'un message vient d'être envoyé (il notifie les autres appareils)
 function notifyOthers(evt) {
-  fetch(PUSH_API + '/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: evt }), keepalive: evt.content.length < 60000 }).catch(() => {});
+  relayFetch('/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: evt }), keepalive: evt.content.length < 60000 }).catch(() => {});
+}
+
+// ---------- GIF (recherche GIPHY via le relais) ----------
+const gifPop = $('gifPop');
+let gifTimer = null;
+let gifReq = 0;
+async function loadGifs(q) {
+  const id = ++gifReq;
+  const grid = $('gifGrid');
+  grid.innerHTML = '<p class="gif-msg">Chargement…</p>';
+  try {
+    const r = await relayFetch(`/gifs?q=${encodeURIComponent(q)}`);
+    const data = await r.json();
+    if (id !== gifReq) return;
+    if (data.error === 'nokey') { grid.innerHTML = '<p class="gif-msg">Recherche de GIF pas encore configurée (clé GIPHY manquante).</p>'; return; }
+    const res = data.results || [];
+    if (!res.length) { grid.innerHTML = '<p class="gif-msg">Aucun GIF trouvé 😕</p>'; return; }
+    grid.innerHTML = res.map((g) => `<button type="button" class="gif-item" data-gif="${esc(g.url)}" title="${esc(g.title || '')}" style="aspect-ratio:${g.w}/${g.h}"><img src="${esc(g.preview)}" alt="" loading="lazy"></button>`).join('');
+  } catch {
+    if (id === gifReq) grid.innerHTML = '<p class="gif-msg">Impossible de charger les GIF.</p>';
+  }
+}
+function openGifs() {
+  closePicker();
+  gifPop.hidden = false;
+  const r = $('gifBtn').getBoundingClientRect();
+  const w = gifPop.offsetWidth, h = gifPop.offsetHeight;
+  gifPop.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, r.left)) + 'px';
+  gifPop.style.top = Math.max(10, r.top - h - 8) + 'px';
+  $('gifSearch').focus();
+  if (!$('gifGrid').dataset.loaded) { $('gifGrid').dataset.loaded = '1'; loadGifs(''); }
+}
+const closeGifs = () => { gifPop.hidden = true; };
+$('gifBtn').addEventListener('click', () => (gifPop.hidden ? openGifs() : closeGifs()));
+$('gifSearch').addEventListener('input', () => { clearTimeout(gifTimer); gifTimer = setTimeout(() => loadGifs($('gifSearch').value.trim()), 350); });
+$('gifSearch').addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeGifs(); $('input').focus(); } });
+$('gifGrid').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-gif]');
+  if (!b) return;
+  if (!profile.nick) { openProfile(); return; }
+  sendMessage('', mode?.type === 'reply' ? mode.msg : null, '', b.dataset.gif);
+  if (mode?.type === 'reply') setMode(null);
+  closeGifs();
+  $('input').focus();
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!gifPop.hidden && e.target instanceof Element && !gifPop.contains(e.target) && !e.target.closest('#gifBtn')) closeGifs();
+});
+window.addEventListener('resize', closeGifs);
+
+// ---------- commandes "/" + autocomplétion ----------
+const COMMANDS = [
+  { name: 'kiss', args: 'pseudo', desc: 'Envoie un bisou animé 💋', run: (target) => sendAction('kiss', target) },
+  { name: 'gift', args: 'pseudo', optional: true, desc: 'Offre un cadeau surprise 🎁', run: (target) => openGift(target) },
+];
+function knownMembers() {
+  const seen = new Set([pk]);
+  const out = [];
+  const add = (p) => {
+    if (seen.has(p)) return;
+    seen.add(p);
+    const u = who(p);
+    if (u.n && u.n !== 'anonyme') out.push({ pk: p, u, on: online.has(p) });
+  };
+  [...online.keys()].forEach(add);
+  [...profiles.keys()].forEach(add);
+  sortedMessages().reverse().forEach((m) => add(m.pk));
+  return out.sort((a, b) => (b.on - a.on) || a.u.n.localeCompare(b.u.n));
+}
+function findMember(arg) {
+  const q = arg.trim().replace(/^@/, '').toLowerCase();
+  if (!q) return null;
+  const all = knownMembers();
+  return all.find((x) => x.u.n.toLowerCase() === q) || (all.filter((x) => x.u.n.toLowerCase().startsWith(q)).length === 1 ? all.find((x) => x.u.n.toLowerCase().startsWith(q)) : null);
+}
+// Renvoie true si le texte était une commande (rien n'est envoyé comme message)
+function runCommand(text) {
+  const m = text.match(/^\/(\w+)\s*(.*)$/s);
+  if (!m) return false;
+  const cmd = COMMANDS.find((c) => c.name === m[1].toLowerCase());
+  if (!cmd) { toast(`Commande inconnue : /${m[1]}`); return true; }
+  if (cmd.args === 'pseudo') {
+    if (!m[2].trim()) { if (cmd.optional) cmd.run(null); else toast(`Utilisation : /${cmd.name} pseudo`); return true; }
+    const target = findMember(m[2]);
+    if (!target) { toast(`Personne ne s'appelle « ${m[2].trim()} »`); return true; }
+    cmd.run(target);
+  } else cmd.run(m[2]);
+  return true;
+}
+
+const suggestBox = $('suggest');
+let suggestions = [];
+let suggestSel = 0;
+function updateSuggest() {
+  const v = $('input').value;
+  suggestions = [];
+  if (v.startsWith('/') && mode?.type !== 'edit') {
+    const mc = v.match(/^\/(\w*)$/);
+    const ma = v.match(/^\/(\w+)\s+(.*)$/s);
+    if (mc) {
+      suggestions = COMMANDS.filter((c) => c.name.startsWith(mc[1].toLowerCase())).map((c) => ({
+        html: `<span class="sg-cmd">/${c.name}</span>${c.args ? `<span class="sg-arg">${c.args}</span>` : ''}<span class="sg-desc">${esc(c.desc)}</span>`,
+        value: `/${c.name} `,
+      }));
+    } else if (ma) {
+      const cmd = COMMANDS.find((c) => c.name === ma[1].toLowerCase());
+      if (cmd?.args === 'pseudo') {
+        const q = ma[2].replace(/^@/, '').toLowerCase();
+        const list = knownMembers().filter((x) => x.u.n.toLowerCase().startsWith(q) || (q && x.u.n.toLowerCase().includes(q)));
+        if (!(list.length === 1 && list[0].u.n.toLowerCase() === q)) {
+          suggestions = list.slice(0, 8).map((x) => ({
+            html: `${avatarHtml(x.u, 'xs2')}<span class="sg-name" style="color:${nameColor(x.u.c)}">${esc(x.u.n)}</span>${x.on ? '<i class="sg-on"></i>' : ''}`,
+            value: `/${cmd.name} ${x.u.n}`,
+          }));
+        }
+      }
+    }
+  }
+  if (!suggestions.length) { suggestBox.hidden = true; return; }
+  suggestSel = Math.min(suggestSel, suggestions.length - 1);
+  suggestBox.innerHTML = suggestions.map((s, i) => `<button type="button" class="sg${i === suggestSel ? ' sel' : ''}" data-i="${i}">${s.html}</button>`).join('');
+  suggestBox.hidden = false;
+}
+function applySuggestion(i) {
+  const s = suggestions[i];
+  if (!s) return;
+  $('input').value = s.value;
+  $('input').focus();
+  suggestSel = 0;
+  updateSuggest();
+}
+suggestBox.addEventListener('mousedown', (e) => e.preventDefault());
+suggestBox.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) applySuggestion(+b.dataset.i); });
+$('input').addEventListener('input', () => { suggestSel = 0; updateSuggest(); });
+$('input').addEventListener('blur', () => setTimeout(() => { suggestBox.hidden = true; }, 150));
+$('input').addEventListener('focus', updateSuggest);
+// Capture : passe avant les autres raccourcis du champ
+$('input').addEventListener('keydown', (e) => {
+  if (suggestBox.hidden || !suggestions.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); e.stopImmediatePropagation();
+    suggestSel = (suggestSel + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length;
+    updateSuggest();
+  } else if (e.key === 'Tab' || (e.key === 'Enter' && suggestions[suggestSel].value.trim() !== $('input').value.trim())) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    applySuggestion(suggestSel);
+  } else if (e.key === 'Escape') {
+    e.stopImmediatePropagation();
+    suggestBox.hidden = true;
+  }
+}, true);
+
+// ---------- actions (bisou…) ----------
+const playedActions = new Set();
+const actionIds = new Set();
+function addAction(o) {
+  if (actionIds.has(o.id)) return false;
+  actionIds.add(o.id);
+  systems.push({ id: 'act' + o.id, at: o.at, pk: o.pk, kind: o.type, to: o.to, n: o.n, toN: o.toN, gift: o.gift });
+  queueRender();
+  return true;
+}
+function sendAction(type, target) {
+  if (!profile.nick) { openProfile(); return; }
+  const evt = sign(KIND_ACTION, { type, n: profile.nick, to: target.pk, toN: target.u.n }, [['p', target.pk]]);
+  addAction({ id: evt.id, at: evt.created_at, pk, type, to: target.pk, n: profile.nick, toN: target.u.n });
+  playedActions.add(evt.id);
+  render(0);
+  if (type === 'kiss') playKiss(`Bisou envoyé à ${target.u.n} 💋`);
+  publish(evt).then(() => notifyOthers(evt)).catch(() => toast('Bisou non envoyé 😢'));
+}
+function onAction(e, d) {
+  if (!/^[0-9a-f]{64}$/.test(d.to || '')) return;
+  if (d.type === 'gift') {
+    const gift = cleanGift(d);
+    if (!gift.msg && !gift.img) return;
+    const isNew = addAction({ id: e.id, at: e.created_at, pk: e.pubkey, type: 'gift', to: d.to, n: cleanNick(d.n), toN: cleanNick(d.toN), gift });
+    if (isNew && d.to === pk && e.pubkey !== pk && !openedGifts.has(e.id) && now() - e.created_at < 14 * 86400) queueGift(e.id);
+    return;
+  }
+  if (d.type !== 'kiss') return;
+  addAction({ id: e.id, at: e.created_at, pk: e.pubkey, type: d.type, to: d.to, n: cleanNick(d.n), toN: cleanNick(d.toN) });
+  // L'animation ne se joue que pour la personne visée, et seulement si c'est récent
+  if (d.to === pk && e.pubkey !== pk && !playedActions.has(e.id) && now() - e.created_at < 60) {
+    playedActions.add(e.id);
+    const from = who(e.pubkey, { n: d.n });
+    playKiss(`${from.n} t'a fait un bisou !`);
+  }
+}
+
+// ---------- animation du bisou ----------
+function playKiss(label) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const layer = document.createElement('div');
+  layer.className = 'kiss-layer';
+  layer.innerHTML = `<div class="kiss-glow"></div><div class="kiss-face">😘</div><div class="kiss-label">${esc(label)}</div>`;
+  document.body.appendChild(layer);
+  const face = layer.querySelector('.kiss-face');
+  const glow = layer.querySelector('.kiss-glow');
+  const lbl = layer.querySelector('.kiss-label');
+  const W = window.innerWidth, H = window.innerHeight;
+  const done = () => layer.remove();
+
+  if (reduce) {
+    layer.animate([{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 2200 }).onfinish = done;
+    return;
+  }
+  glow.animate([{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0.85, offset: 0.7 }, { opacity: 0 }], { duration: 3200, easing: 'ease-in-out' });
+  // Le visage monte en se dandinant, grossit, puis fait "mwah"
+  face.animate([
+    { transform: `translate(-50%, ${H * 0.45}px) scale(.3) rotate(-20deg)`, opacity: 0 },
+    { transform: 'translate(-50%, 40px) scale(.9) rotate(12deg)', opacity: 1, offset: 0.22 },
+    { transform: 'translate(-50%, 0) scale(1.15) rotate(-8deg)', offset: 0.36 },
+    { transform: 'translate(-50%, 0) scale(1) rotate(0deg)', offset: 0.44 },
+    { transform: 'translate(-50%, -10px) scale(1.5, 1.2) rotate(0deg)', offset: 0.5 },   // mwah !
+    { transform: 'translate(-50%, 0) scale(.9, 1.05) rotate(0deg)', offset: 0.56 },
+    { transform: 'translate(-50%, 0) scale(1.05) rotate(0deg)', offset: 0.62 },
+    { transform: 'translate(-50%, 0) scale(1) rotate(0deg)', opacity: 1, offset: 0.82 },
+    { transform: 'translate(-50%, -60px) scale(.6) rotate(10deg)', opacity: 0 },
+  ], { duration: 3200, easing: 'cubic-bezier(.3,1.3,.5,1)', fill: 'forwards' }).onfinish = done;
+  lbl.animate([
+    { opacity: 0, transform: 'translate(-50%, 20px)' },
+    { opacity: 0, transform: 'translate(-50%, 20px)', offset: 0.4 },
+    { opacity: 1, transform: 'translate(-50%, 0)', offset: 0.52 },
+    { opacity: 1, transform: 'translate(-50%, 0)', offset: 0.85 },
+    { opacity: 0, transform: 'translate(-50%, -10px)' },
+  ], { duration: 3200, fill: 'forwards' });
+
+  // Au moment du "mwah" : marques de rouge à lèvres + explosion de cœurs
+  setTimeout(() => {
+    const cx = W / 2, cy = H / 2 - 30;
+    for (let i = 0; i < 5; i++) {
+      const lip = document.createElement('div');
+      lip.className = 'kiss-lip';
+      lip.textContent = '💋';
+      const x = W * (0.12 + Math.random() * 0.76), y = H * (0.12 + Math.random() * 0.7);
+      const rot = Math.random() * 60 - 30, size = 40 + Math.random() * 46;
+      lip.style.cssText = `left:${x}px;top:${y}px;font-size:${size}px`;
+      layer.appendChild(lip);
+      lip.animate([
+        { transform: `translate(-50%,-50%) scale(2.4) rotate(${rot}deg)`, opacity: 0 },
+        { transform: `translate(-50%,-50%) scale(.9) rotate(${rot}deg)`, opacity: 1, offset: 0.12 },
+        { transform: `translate(-50%,-50%) scale(1) rotate(${rot}deg)`, opacity: 0.95, offset: 0.7 },
+        { transform: `translate(-50%,-50%) scale(1) rotate(${rot}deg)`, opacity: 0 },
+      ], { duration: 1700, delay: i * 120, easing: 'cubic-bezier(.2,.9,.3,1)', fill: 'both' });
+    }
+    const hearts = ['❤️', '💖', '💕', '💗', '💓', '😍', '💘'];
+    for (let i = 0; i < 26; i++) {
+      const h = document.createElement('div');
+      h.className = 'kiss-heart';
+      h.textContent = hearts[i % hearts.length];
+      h.style.cssText = `left:${cx}px;top:${cy}px;font-size:${18 + Math.random() * 22}px`;
+      layer.appendChild(h);
+      const ang = Math.random() * Math.PI * 2, dist = 140 + Math.random() * Math.min(W, H) * 0.45;
+      const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist;
+      h.animate([
+        { transform: 'translate(-50%,-50%) scale(.2) rotate(0deg)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${dx * 0.7}px), calc(-50% + ${dy * 0.7}px)) scale(1.1) rotate(${dx / 8}deg)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 120}px)) scale(.8) rotate(${dx / 5}deg)`, opacity: 0 },
+      ], { duration: 1300 + Math.random() * 700, easing: 'cubic-bezier(.15,.8,.35,1)', fill: 'forwards' });
+    }
+  }, 1550);
+}
+
+// ---------- cadeau (/gift) ----------
+const GIFT_EMOJIS = ['🎁', '🎄', '🎅', '💝', '🧸', '🍫', '💐', '🎀', '🍾', '💎', '🌹', '🍰'];
+const GIFT_COLORS = ['#ff5fa2', '#e5484d', '#f5a623', '#3ddc84', '#22c3c3', '#4a9dff', '#7c5cff', '#a66cff'];
+let giftDraft = null;
+const openedGifts = new Set(parseJson(store.get('bavard.giftsOpened') || '') || []);
+const saveOpened = () => store.set('bavard.giftsOpened', JSON.stringify([...openedGifts].slice(-300)));
+
+function openGift(target) {
+  if (!profile.nick) { openProfile(); return; }
+  const members = knownMembers();
+  if (!members.length) { toast('Personne à qui offrir un cadeau pour l’instant'); return; }
+  giftDraft = { color: GIFT_COLORS[0], emoji: '🎁', img: '' };
+  $('giftTo').innerHTML = members.map((x) => `<option value="${x.pk}"${target && x.pk === target.pk ? ' selected' : ''}>${esc(x.u.n)}${x.on ? ' · en ligne' : ''}</option>`).join('');
+  $('giftMsg').value = '';
+  renderGiftDraft();
+  $('giftModal').hidden = false;
+  $('giftMsg').focus();
+}
+function renderGiftDraft() {
+  const d = giftDraft;
+  $('giftPreview').style.background = `linear-gradient(135deg, ${d.color}, color-mix(in srgb, ${d.color} 60%, #1a1030))`;
+  $('giftPreview').textContent = d.emoji;
+  const custom = !GIFT_COLORS.includes(d.color);
+  $('giftColors').innerHTML = GIFT_COLORS.map((c) => `<button type="button" class="swatch${c === d.color ? ' on' : ''}" data-gcolor="${c}" style="background:${c}"></button>`).join('')
+    + `<label class="swatch custom${custom ? ' on' : ''}"${custom ? ` style="background:${d.color}"` : ''}><input type="color" id="giftCustomColor" value="${d.color}"></label>`;
+  $('giftEmojis').innerHTML = GIFT_EMOJIS.map((x) => `<button type="button" class="emoji-opt${x === d.emoji ? ' on' : ''}" data-gemoji="${x}">${x}</button>`).join('');
+  $('giftImgWrap').hidden = !d.img;
+  if (d.img) $('giftImgThumb').src = d.img;
+}
+$('giftColors').addEventListener('click', (e) => { const b = e.target.closest('[data-gcolor]'); if (b) { giftDraft.color = b.dataset.gcolor; renderGiftDraft(); } });
+$('giftColors').addEventListener('change', (e) => { if (e.target.id === 'giftCustomColor') { giftDraft.color = e.target.value; renderGiftDraft(); } });
+$('giftEmojis').addEventListener('click', (e) => { const b = e.target.closest('[data-gemoji]'); if (b) { giftDraft.emoji = b.dataset.gemoji; renderGiftDraft(); } });
+$('giftImgInput').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { giftDraft.img = await compressImage(f); renderGiftDraft(); } catch { toast('Image illisible ou trop lourde'); }
+});
+$('giftImgRemove').addEventListener('click', () => { giftDraft.img = ''; renderGiftDraft(); });
+$('giftCancel').addEventListener('click', () => { $('giftModal').hidden = true; });
+$('giftModal').addEventListener('click', (e) => { if (e.target === $('giftModal')) $('giftModal').hidden = true; });
+$('giftForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const to = $('giftTo').value;
+  const msg = $('giftMsg').value.trim().slice(0, 500);
+  if (!msg && !giftDraft.img) { toast('Écris un message ou ajoute une image 🎁'); return; }
+  const toN = who(to).n;
+  const gift = { msg, img: giftDraft.img, color: giftDraft.color, emoji: giftDraft.emoji };
+  const evt = sign(KIND_ACTION, { type: 'gift', n: profile.nick, to, toN, ...gift }, [['p', to]]);
+  addAction({ id: evt.id, at: evt.created_at, pk, type: 'gift', to, n: profile.nick, toN, gift });
+  render(0);
+  $('giftModal').hidden = true;
+  publish(evt).then(() => { toast(`🎁 Cadeau envoyé à ${toN} !`); notifyOthers(evt); }).catch(() => toast('Cadeau non envoyé (image trop lourde ?)'));
+});
+
+function cleanGift(d) {
+  return {
+    msg: typeof d.msg === 'string' ? d.msg.slice(0, 500) : '',
+    img: validMedia(d.img) && d.img.startsWith('data:') ? d.img : '',
+    color: validColor(d.color) ? d.color : GIFT_COLORS[0],
+    emoji: cleanEmoji(d.emoji) || '🎁',
+  };
+}
+
+// File d'attente : si plusieurs cadeaux arrivent, ils s'ouvrent l'un après l'autre
+const giftQueue = [];
+let giftShowing = false;
+function queueGift(id) { if (!giftQueue.includes(id)) giftQueue.push(id); nextGift(); }
+function nextGift() {
+  if (giftShowing || !giftQueue.length) return;
+  if (!$('gate').hidden || !$('joinModal').hidden) { setTimeout(nextGift, 1500); return; }
+  playGift(giftQueue.shift(), true);
+}
+
+function playGift(id, needOpen) {
+  const s = systems.find((x) => x.id === 'act' + id);
+  if (!s?.gift) return;
+  giftShowing = true;
+  const g = s.gift;
+  const from = who(s.pk, { n: s.n });
+  const layer = document.createElement('div');
+  layer.className = 'gift-layer';
+  layer.style.setProperty('--gift', g.color);
+  layer.innerHTML = `<div class="gift-backdrop"></div>
+    <div class="gift-stage">
+      <button type="button" class="gift-box" aria-label="Ouvrir le cadeau">${esc(g.emoji)}</button>
+      <div class="gift-hint">🎁 <b>${esc(from.n)}</b> t'a envoyé un cadeau !<br><span>Clique 3 fois pour l'ouvrir</span></div>
+      <div class="gift-dots"><i></i><i></i><i></i></div>
+    </div>`;
+  document.body.appendChild(layer);
+  const box = layer.querySelector('.gift-box');
+  const dots = layer.querySelectorAll('.gift-dots i');
+  layer.querySelector('.gift-backdrop').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, fill: 'forwards' });
+
+  const reveal = () => {
+    const stage = layer.querySelector('.gift-stage');
+    stage.innerHTML = `<div class="gift-card">
+        <div class="gift-card-emoji">${esc(g.emoji)}</div>
+        <div class="gift-from">De la part de <b>${esc(from.n)}</b></div>
+        ${g.msg ? `<div class="gift-msg">${linkify(g.msg)}</div>` : ''}
+        ${g.img ? `<img class="gift-img" src="${g.img}" alt="">` : ''}
+        <button type="button" class="gift-close">Merci ! 💖</button>
+      </div>`;
+    const card = stage.querySelector('.gift-card');
+    card.animate([
+      { transform: 'scale(.3) rotate(-8deg)', opacity: 0 },
+      { transform: 'scale(1.06) rotate(2deg)', opacity: 1, offset: 0.6 },
+      { transform: 'scale(1) rotate(0)', opacity: 1 },
+    ], { duration: 650, easing: 'cubic-bezier(.2,1.2,.4,1)' });
+    stage.querySelector('.gift-close').addEventListener('click', () => {
+      layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).onfinish = () => {
+        layer.remove();
+        giftShowing = false;
+        nextGift();
+      };
+    });
+    if (s.to === pk && !openedGifts.has(id)) { openedGifts.add(id); saveOpened(); queueRender(); }
+  };
+
+  if (!needOpen) { reveal(); return; }
+  box.animate([
+    { transform: 'translateY(60vh) scale(.4) rotate(-15deg)', opacity: 0 },
+    { transform: 'translateY(-30px) scale(1.1) rotate(6deg)', opacity: 1, offset: 0.7 },
+    { transform: 'translateY(0) scale(1) rotate(0)', opacity: 1 },
+  ], { duration: 900, easing: 'cubic-bezier(.2,1.3,.4,1)' });
+  const idle = box.animate([
+    { transform: 'translateY(0) rotate(0)' }, { transform: 'translateY(-10px) rotate(-3deg)' }, { transform: 'translateY(0) rotate(0)' },
+    { transform: 'translateY(-6px) rotate(3deg)' }, { transform: 'translateY(0) rotate(0)' },
+  ], { duration: 1800, delay: 900, iterations: Infinity, easing: 'ease-in-out' });
+
+  let clicks = 0;
+  box.addEventListener('click', (ev) => {
+    if (clicks >= 3) return;
+    clicks++;
+    idle.cancel();
+    dots[clicks - 1].classList.add('on');
+    sparkle(ev.clientX || box.getBoundingClientRect().left + box.offsetWidth / 2, ev.clientY || box.getBoundingClientRect().top + box.offsetHeight / 2, layer, 8 + clicks * 4);
+    const k = clicks * 7;
+    if (clicks < 3) {
+      box.animate([
+        { transform: 'scale(1) rotate(0)' }, { transform: `scale(${1 + clicks * 0.08}) rotate(-${k}deg)` },
+        { transform: `scale(${1 + clicks * 0.08}) rotate(${k}deg)` }, { transform: `scale(${1 + clicks * 0.06}) rotate(-${k / 2}deg)` },
+        { transform: `scale(${1 + clicks * 0.06}) rotate(0)` },
+      ], { duration: 420, easing: 'ease-out', fill: 'forwards' });
+      return;
+    }
+    // 3e clic : le cadeau explose !
+    layer.querySelector('.gift-hint').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' });
+    layer.querySelector('.gift-dots').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' });
+    box.animate([
+      { transform: 'scale(1.2) rotate(0)', opacity: 1 },
+      { transform: 'scale(1.45, .8) rotate(0)', opacity: 1, offset: 0.35 },
+      { transform: 'scale(2.6) rotate(20deg)', opacity: 0 },
+    ], { duration: 450, easing: 'ease-in', fill: 'forwards' });
+    const r = box.getBoundingClientRect();
+    setTimeout(() => { confetti(r.left + r.width / 2, r.top + r.height / 2, layer, g.color); reveal(); }, 300);
+  });
+}
+
+function sparkle(x, y, parent, n) {
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('div');
+    p.className = 'gift-spark';
+    p.textContent = ['✨', '⭐', '💫'][i % 3];
+    p.style.cssText = `left:${x}px;top:${y}px;font-size:${12 + Math.random() * 12}px`;
+    parent.appendChild(p);
+    const a = Math.random() * Math.PI * 2, d = 50 + Math.random() * 70;
+    p.animate([
+      { transform: 'translate(-50%,-50%) scale(.3)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d}px)) scale(1)`, opacity: 0 },
+    ], { duration: 600 + Math.random() * 300, easing: 'cubic-bezier(.1,.8,.3,1)', fill: 'forwards' }).onfinish = () => p.remove();
+  }
+}
+
+function confetti(x, y, parent, color) {
+  const colors = [color, '#ff5fa2', '#ffd166', '#3ddc84', '#4a9dff', '#a66cff', '#ffffff', '#ff7a59'];
+  const W = window.innerWidth, H = window.innerHeight;
+  for (let i = 0; i < 160; i++) {
+    const c = document.createElement('div');
+    c.className = 'confetti';
+    const w = 6 + Math.random() * 8, h = Math.random() < 0.3 ? w : w * (0.4 + Math.random() * 0.5);
+    c.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:${colors[i % colors.length]};border-radius:${Math.random() < 0.3 ? '50%' : '2px'}`;
+    parent.appendChild(c);
+    const ang = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.6;
+    const v = 0.35 + Math.random() * 0.65;
+    const dx = Math.cos(ang) * W * 0.55 * v, up = Math.sin(ang) * H * 0.55 * v;
+    const fall = H - y + 60;
+    const rot = (Math.random() - 0.5) * 1440, dur = 2200 + Math.random() * 1600;
+    c.animate([
+      { transform: 'translate(-50%,-50%) rotate(0) rotateX(0)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${dx * 0.6}px), calc(-50% + ${up}px)) rotate(${rot * 0.4}deg) rotateX(${rot}deg)`, opacity: 1, offset: 0.3 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${fall}px)) rotate(${rot}deg) rotateX(${rot * 2}deg)`, opacity: 0.9 },
+    ], { duration: dur, easing: 'cubic-bezier(.25,.6,.4,1)', fill: 'forwards' }).onfinish = () => c.remove();
+  }
 }
 
 // ---------- profil (modale) ----------
