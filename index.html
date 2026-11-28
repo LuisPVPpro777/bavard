@@ -16,7 +16,7 @@
       <div class="brand">
         <span class="logo">💬</span>
         <div>
-          <h1>Bavard</h1>
+          <h1>Bavard <span class="admin-badge" id="adminBadge" hidden>ADMIN</span></h1>
           <p class="sub"><span class="dot" id="statusDot"></span><span id="statusText">Connexion…</span></p>
         </div>
       </div>
@@ -24,22 +24,25 @@
         <button class="pill" id="usersToggle" title="Voir qui est en ligne">
           <span class="live"></span><span id="onlineCount">0</span> en ligne
         </button>
-        <button class="pill ghost" id="nickBtn" title="Changer de pseudo">@<span id="nickLabel">…</span></button>
+        <button class="pill ghost profile-btn" id="nickBtn" title="Modifier ton profil">
+          <span class="avatar mini" id="meAvatar">?</span><span id="nickLabel">…</span>
+        </button>
       </div>
     </header>
 
     <main class="main">
       <section class="chat">
         <div class="messages" id="messages" aria-live="polite">
-          <div class="empty" id="empty">
-            <div class="empty-emoji">👋</div>
-            <p>Chargement des messages…</p>
-          </div>
+          <div class="empty"><div class="empty-emoji">👋</div><p>Chargement des messages…</p></div>
         </div>
         <button class="jump" id="jumpBtn" hidden>↓ Nouveaux messages</button>
         <div class="typing" id="typing"></div>
+        <div class="replybar" id="replyBar" hidden>
+          <div class="replybar-text">↩ Répondre à <b id="replyNick"></b><span id="replyText"></span></div>
+          <button type="button" id="replyCancel" aria-label="Annuler la réponse">✕</button>
+        </div>
         <form class="composer" id="composer" autocomplete="off">
-          <input id="input" maxlength="500" placeholder="Écris un message…  (/nick pseudo)" enterkeyhint="send">
+          <input id="input" maxlength="500" placeholder="Écris un message…" enterkeyhint="send">
           <button type="submit" id="sendBtn" aria-label="Envoyer">
             <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
           </button>
@@ -53,14 +56,31 @@
     </main>
   </div>
 
+  <div class="react-pop" id="reactPop" hidden></div>
+
   <div class="modal" id="joinModal">
     <form class="card" id="joinForm">
-      <div class="card-emoji">💬</div>
-      <h2>Bienvenue sur Bavard</h2>
-      <p>Un seul chat, pour tout le monde. Choisis un pseudo et c'est parti.</p>
-      <input id="nickInput" maxlength="24" placeholder="Ton pseudo" required autofocus>
-      <button type="submit">Rejoindre le chat</button>
-      <small>Les messages sont publics.</small>
+      <div class="avatar big" id="previewAvatar">?</div>
+      <h2 id="joinTitle">Bienvenue sur Bavard</h2>
+      <p id="joinSub">Un seul chat, pour tout le monde. Crée ton profil, il reste enregistré sur cet appareil.</p>
+      <input id="nickInput" maxlength="24" placeholder="Ton pseudo" required>
+      <div class="picker-label">Couleur</div>
+      <div class="swatches" id="colorPicker"></div>
+      <div class="picker-label">Emoji</div>
+      <div class="emojis" id="emojiPicker"></div>
+      <button type="submit" id="joinBtn">Rejoindre le chat</button>
+      <small>Les messages sont publics et archivés pour toujours.</small>
+    </form>
+  </div>
+
+  <div class="modal gate" id="gate" hidden>
+    <form class="card" id="gateForm">
+      <div class="card-emoji">🔒</div>
+      <h2>Accès protégé</h2>
+      <p>Entre le mot de passe pour accéder au chat.</p>
+      <input id="gateInput" type="password" placeholder="Mot de passe" autocomplete="off">
+      <button type="submit" id="gateBtn">Entrer</button>
+      <small id="gateMsg">&nbsp;</small>
     </form>
   </div>
 

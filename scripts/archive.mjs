@@ -1,0 +1,115 @@
+// Bot d'archivage : récupère les messages et réactions sur les relais Nostr
+// et les ajoute au dépôt pour qu'ils ne disparaissent jamais.
+//   chat.txt                 -> lisible :  DDMMYY HHMMSS : Nick : Message : (Replies to : "Message")
+//   archive/messages.jsonl   -> utilisé par le site pour recharger tout l'historique
+//   archive/reactions.jsonl
+import fs from 'node:fs';
+import { verifyEvent } from 'nostr-tools/pure';
+
+const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
+const ROOM = 'bavard-global-chat-v1';
+const KIND_MSG = 4269;
+const KIND_REACT = 4270;
+const MSG_FILE = 'archive/messages.jsonl';
+const REACT_FILE = 'archive/reactions.jsonl';
+const TXT_FILE = 'chat.txt';
+
+const isId = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) : []);
+
+const messages = new Map(readJsonl(MSG_FILE).map((m) => [m.id, m]));
+const reactions = new Map(readJsonl(REACT_FILE).map((r) => [`${r.msg}|${r.pk}|${r.x}`, r]));
+
+// On relit 12 h en arrière à chaque passage pour ne rien rater.
+const lastAt = Math.max(0, ...[...messages.values()].map((m) => m.at), ...[...reactions.values()].map((r) => Math.floor(r.at)));
+const since = lastAt ? lastAt - 12 * 3600 : 0;
+
+function fetchRelay(url) {
+  return new Promise((resolve) => {
+    const events = [];
+    let ws;
+    let until = null;
+    let pages = 0;
+    let batch = 0;
+    const finish = () => { clearTimeout(timer); try { ws.close(); } catch {} resolve(events); };
+    const timer = setTimeout(finish, 45000);
+    const req = () => {
+      batch = 0;
+      const f = { kinds: [KIND_MSG, KIND_REACT], '#t': [ROOM], since, limit: 500 };
+      if (until) f.until = until;
+      ws.send(JSON.stringify(['REQ', 'a' + pages, f]));
+    };
+    try { ws = new WebSocket(url); } catch { resolve(events); return; }
+    ws.onopen = req;
+    ws.onerror = finish;
+    ws.onclose = finish;
+    ws.onmessage = (m) => {
+      let d; try { d = JSON.parse(m.data); } catch { return; }
+      if (d[0] === 'EVENT' && d[2]) {
+        events.push(d[2]);
+        batch++;
+        until = until === null ? d[2].created_at : Math.min(until, d[2].created_at);
+      } else if (d[0] === 'EOSE' || d[0] === 'CLOSED') {
+        try { ws.send(JSON.stringify(['CLOSE', d[1]])); } catch {}
+        pages++;
+        if (batch >= 100 && pages < 30) req(); else finish();
+      }
+    };
+  });
+}
+
+const results = await Promise.all(RELAYS.map(fetchRelay));
+let added = 0;
+for (const e of results.flat()) {
+  if (!e || !e.tags?.some((t) => t[0] === 't' && t[1] === ROOM)) continue;
+  if (e.kind === KIND_MSG && messages.has(e.id)) continue;
+  if (!verifyEvent(e)) continue;
+  let d; try { d = JSON.parse(e.content); } catch { continue; }
+  if (!d || typeof d !== 'object') continue;
+  if (e.kind === KIND_MSG) {
+    if (typeof d.m !== 'string' || !d.m.trim()) continue;
+    const m = { id: e.id, pk: e.pubkey, at: e.created_at, n: String(d.n || 'anonyme').slice(0, 24), m: d.m.slice(0, 500) };
+    if (typeof d.c === 'string') m.c = d.c.slice(0, 7);
+    if (typeof d.e === 'string') m.e = d.e.slice(0, 16);
+    if (isId(d.r)) { m.r = d.r; m.rq = String(d.rq || '').slice(0, 140); }
+    messages.set(e.id, m);
+    added++;
+  } else if (e.kind === KIND_REACT) {
+    const msg = (e.tags.find((t) => t[0] === 'e') || [])[1];
+    if (!isId(msg) || typeof d.x !== 'string' || d.x.length > 16) continue;
+    const key = `${msg}|${e.pubkey}|${d.x}`;
+    const prev = reactions.get(key);
+    if (prev && prev.at >= e.created_at) continue;
+    reactions.set(key, { msg, pk: e.pubkey, x: d.x, on: d.on !== false, at: e.created_at });
+    added++;
+  }
+}
+
+const sortedMsgs = [...messages.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+const sortedReacts = [...reactions.values()].sort((a, b) => a.at - b.at);
+
+// DDMMYY HHMMSS à l'heure de Paris
+const fmt = new Intl.DateTimeFormat('fr-FR', {
+  timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+function stamp(sec) {
+  const p = Object.fromEntries(fmt.formatToParts(new Date(sec * 1000)).map((x) => [x.type, x.value]));
+  return `${p.day}${p.month}${p.year} ${p.hour}${p.minute}${p.second}`;
+}
+const oneLine = (s) => String(s).replace(/\s*\n\s*/g, ' ⏎ ');
+
+const txt = sortedMsgs.map((m) => {
+  let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${oneLine(m.m)}`;
+  if (m.r) {
+    const q = messages.get(m.r);
+    line += ` : (Replies to : "${oneLine(q ? q.m : m.rq)}")`;
+  }
+  return line;
+}).join('\n') + (sortedMsgs.length ? '\n' : '');
+
+fs.mkdirSync('archive', { recursive: true });
+fs.writeFileSync(MSG_FILE, sortedMsgs.map((m) => JSON.stringify(m)).join('\n') + (sortedMsgs.length ? '\n' : ''));
+fs.writeFileSync(REACT_FILE, sortedReacts.map((r) => JSON.stringify(r)).join('\n') + (sortedReacts.length ? '\n' : ''));
+fs.writeFileSync(TXT_FILE, txt);
+console.log(`Relais lus: ${results.map((r) => r.length).join(', ')} événements — ${added} nouveaux — total ${sortedMsgs.length} messages.`);
