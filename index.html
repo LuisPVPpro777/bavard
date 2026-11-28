@@ -6,9 +6,16 @@
   <title>Bavard — chat</title>
   <meta name="description" content="Un seul chat, simple et rapide.">
   <script>try { const t = localStorage.getItem('bavard.theme'); if (t === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="theme-color" content="#0c0b18">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bavard">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -26,6 +33,7 @@
           <button type="button" class="head-btn icon" id="settingsBtn" title="Mon profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
           <button type="button" class="head-btn icon" id="themeBtn" title="Changer de thème"><svg viewBox="0 0 24 24" id="themeIcon"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
           <button type="button" class="head-btn icon" id="statsBtn" title="Statistiques"><svg viewBox="0 0 24 24"><path d="M6 20V10M12 20V4M18 20v-6"/></svg></button>
+          <button type="button" class="head-btn icon" id="bellBtn" title="Notifications"><svg viewBox="0 0 24 24" id="bellIcon"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/><path d="M2 2l20 20" class="bell-off"/></svg></button>
           <button type="button" class="head-btn icon" id="exportBtn" title="Exporter la discussion (.zip)" hidden><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg></button>
           <button class="head-btn" id="copyBtn" type="button"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span class="hide-sm">Copier le lien</span></button>
           <button class="head-btn" id="membersBtn" type="button" title="Membres"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span id="onlineCount">0</span></button>
@@ -92,6 +100,22 @@
 
   <div class="lightbox" id="lightbox" hidden><img id="lightboxImg" alt=""></div>
 
+  <!-- Aide iPhone pour les notifications -->
+  <div class="modal" id="iosModal" hidden>
+    <div class="card">
+      <div class="card-emoji">📲</div>
+      <h2>Notifications sur iPhone</h2>
+      <p>Apple autorise les notifications seulement depuis l'écran d'accueil :</p>
+      <ol class="steps">
+        <li>Dans Safari, appuie sur <b>Partager</b> <span class="kbd">⬆︎</span></li>
+        <li>Choisis <b>« Sur l'écran d'accueil »</b></li>
+        <li>Ouvre Bavard depuis la nouvelle icône 💬</li>
+        <li>Appuie sur 🔔 et accepte</li>
+      </ol>
+      <button type="button" class="primary" id="iosClose">Compris</button>
+    </div>
+  </div>
+
   <!-- Statistiques -->
   <div class="modal" id="statsModal" hidden>
     <div class="card">
@@ -114,6 +138,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=8"></script>
+  <script type="module" src="app.js?v=9"></script>
 </body>
 </html>

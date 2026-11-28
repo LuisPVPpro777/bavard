@@ -1,0 +1,13 @@
+name = "bavard-push"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[vars]
+VAPID_PUBLIC = "BKtUpOp6mXA_TiLf0H0TC3L7PxmpGNgS5vX7ej0zApDnSsqW0Ziwmr9B2eGlMK-7EOVRMbEaFj3ErNUYsPn85QE"
+
+[[kv_namespaces]]
+binding = "SUBS"
+id = "304feee3c6534e7b97a1363e15423648"
+
+# Secret (pas dans le dépôt) : VAPID_PRIVATE_JWK — voir .vapid.json en local

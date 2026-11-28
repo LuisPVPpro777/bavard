@@ -271,6 +271,13 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 .center.drag::after { content: "Dépose ton image ici"; position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 20px;
   background: var(--accent-soft); border: 3px dashed var(--accent); border-radius: 18px; z-index: 10; pointer-events: none; }
 
+/* Notifications */
+#bellBtn .bell-off { display: none; }
+#bellBtn.off .bell-off { display: inline; }
+#bellBtn.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.steps { text-align: left; margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; color: var(--text); }
+.kbd { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); }
+
 /* Changement de thème en douceur */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .6s; animation-timing-function: ease-in-out; }
 .theme-anim, .theme-anim * { transition: background-color .6s ease, color .6s ease, border-color .6s ease !important; }

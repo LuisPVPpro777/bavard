@@ -349,7 +349,7 @@ async function sendMessage(text, reply, img = '') {
   addMessage({ id: evt.id, pk, ...payload, at: evt.created_at }, 'pending');
   render(0);
   const m = messages.get(evt.id);
-  try { await publish(evt); m.status = ''; } catch { m.status = 'failed'; if (img) toast('Image refusée par les relais (trop lourde ?)'); }
+  try { await publish(evt); m.status = ''; notifyOthers(evt); } catch { m.status = 'failed'; if (img) toast('Image refusée par les relais (trop lourde ?)'); }
   queueRender();
 }
 function sendEdit(msg, text) {
@@ -641,6 +641,72 @@ async function exportZip() {
 }
 $('exportBtn').addEventListener('click', exportZip);
 
+// ---------- notifications push (relais Cloudflare) ----------
+const PUSH_API = 'https://bavard-push.bavard-push.workers.dev';
+const VAPID_PUBLIC = 'BKtUpOp6mXA_TiLf0H0TC3L7PxmpGNgS5vX7ej0zApDnSsqW0Ziwmr9B2eGlMK-7EOVRMbEaFj3ErNUYsPn85QE';
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let swReg = null;
+
+function setBell(on) {
+  const b = $('bellBtn');
+  b.classList.toggle('on', on);
+  b.classList.toggle('off', !on);
+  b.title = on ? 'Notifications activées (cliquer pour couper)' : 'Activer les notifications';
+}
+const b64uToBytes = (s) => {
+  const t = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+  return Uint8Array.from(t, (c) => c.charCodeAt(0));
+};
+async function postPush(path, body) {
+  const r = await fetch(PUSH_API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(path + ' ' + r.status);
+  return r.json();
+}
+async function initPush() {
+  if (!pushSupported) { setBell(false); return; }
+  try {
+    swReg = await navigator.serviceWorker.register('sw.js');
+    const sub = await swReg.pushManager.getSubscription();
+    setBell(!!sub && Notification.permission === 'granted');
+    // Ré-enregistre l'abonnement à chaque visite (au cas où le relais l'aurait oublié)
+    if (sub && Notification.permission === 'granted') postPush('/subscribe', { pk, sub: sub.toJSON() }).catch(() => {});
+  } catch { setBell(false); }
+}
+async function enablePush() {
+  if (!pushSupported) {
+    if (isIOS && !isStandalone) { $('iosModal').hidden = false; return; }
+    toast('Ce navigateur ne gère pas les notifications');
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast(perm === 'denied' ? 'Notifications bloquées dans les réglages du navigateur' : 'Notifications non activées'); return; }
+  try {
+    swReg = swReg || await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    let sub = await swReg.pushManager.getSubscription();
+    if (!sub) sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUBLIC) });
+    await postPush('/subscribe', { pk, sub: sub.toJSON() });
+    setBell(true);
+    toast('🔔 Notifications activées !');
+  } catch { toast('Impossible d’activer les notifications'); }
+}
+async function disablePush() {
+  try {
+    const sub = await swReg?.pushManager.getSubscription();
+    if (sub) { postPush('/unsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+  } catch {}
+  setBell(false);
+  toast('🔕 Notifications coupées');
+}
+$('bellBtn').addEventListener('click', () => ($('bellBtn').classList.contains('on') ? disablePush() : enablePush()));
+$('iosClose').addEventListener('click', () => { $('iosModal').hidden = true; });
+// Prévient le relais qu'un message vient d'être envoyé (il notifie les autres appareils)
+function notifyOthers(evt) {
+  fetch(PUSH_API + '/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: evt }), keepalive: evt.content.length < 60000 }).catch(() => {});
+}
+
 // ---------- profil (modale) ----------
 let draft = { ...profile };
 function renderDraft() {
@@ -768,6 +834,7 @@ function startChat(h) {
   $('adminBadge').hidden = !isAdmin;
   $('exportBtn').hidden = !isAdmin;
   connect();
+  initPush();
   if (profile.nick) { sendPresence(); sendProfile(); } else openProfile();
   renderMembers();
 }
