@@ -1,85 +1,142 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Bavard — chat global</title>
-  <meta name="description" content="Un seul chat, pour tout le monde. Pas d'inscription.">
+  <title>Bavard — chat</title>
+  <meta name="description" content="Un seul chat, simple et rapide.">
+  <script>try { const t = localStorage.getItem('bavard.theme'); if (t === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="style.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
-  <div class="app">
-    <header class="topbar">
+  <div class="layout">
+    <!-- Menu latéral -->
+    <aside class="sidebar" id="sidebar">
       <div class="brand">
-        <span class="logo">💬</span>
-        <div>
-          <h1>Bavard <span class="admin-badge" id="adminBadge" hidden>ADMIN</span></h1>
-          <p class="sub"><span class="dot" id="statusDot"></span><span id="statusText">Connexion…</span></p>
-        </div>
+        <div class="wordmark">bavard<span>.</span></div>
+        <p>discute. simple. rapide.</p>
       </div>
-      <div class="top-actions">
-        <button class="pill" id="usersToggle" title="Voir qui est en ligne">
-          <span class="live"></span><span id="onlineCount">0</span> en ligne
-        </button>
-        <button class="pill ghost profile-btn" id="nickBtn" title="Modifier ton profil">
-          <span class="avatar mini" id="meAvatar">?</span><span id="nickLabel">…</span>
-        </button>
-      </div>
-    </header>
+      <button class="new-btn" type="button" title="Bientôt disponible" disabled>
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Nouveau salon
+      </button>
 
-    <main class="main">
-      <section class="chat">
-        <div class="messages" id="messages" aria-live="polite">
-          <div class="empty"><div class="empty-emoji">👋</div><p>Chargement des messages…</p></div>
+      <div class="side-section">
+        <div class="side-title"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Salon</div>
+        <a class="side-item active" href="#">
+          <span class="hash">#</span><span class="side-name">général</span>
+          <span class="side-count" id="sideCount">0</span><i class="on-dot"></i>
+        </a>
+      </div>
+
+      <div class="side-section">
+        <div class="side-title"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> Bientôt</div>
+        <div class="side-item muted"><span class="hash">#</span><span class="side-name">…</span></div>
+      </div>
+
+      <div class="side-card">
+        <div class="side-card-icon">🚀</div>
+        <div>
+          <p>D'autres fonctions arrivent bientôt ici !</p>
+          <span class="side-card-link">Patience →</span>
         </div>
-        <button class="jump" id="jumpBtn" hidden>↓ Nouveaux messages</button>
+      </div>
+
+      <div class="side-status"><span class="dot" id="statusDot"></span><span id="statusText">Connexion…</span></div>
+      <div class="side-bottom">
+        <button type="button" id="settingsBtn" title="Mon profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+        <button type="button" id="themeBtn" title="Changer de thème"><svg viewBox="0 0 24 24" id="themeIcon"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+        <button type="button" id="statsBtn" title="Statistiques"><svg viewBox="0 0 24 24"><path d="M6 20V10M12 20V4M18 20v-6"/></svg></button>
+      </div>
+    </aside>
+
+    <!-- Chat -->
+    <main class="center">
+      <header class="chat-head">
+        <button class="icon-btn only-mobile" id="menuBtn" type="button" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <span class="head-hash">#</span>
+        <div class="head-title">
+          <h1>général <span class="admin-badge" id="adminBadge" hidden>ADMIN</span></h1>
+          <p>Bienvenue sur Bavard ! 💜</p>
+        </div>
+        <div class="head-actions">
+          <button class="head-btn" id="copyBtn" type="button"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span class="hide-sm">Copier le lien</span></button>
+          <button class="head-btn" id="membersBtn" type="button" title="Membres"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span id="onlineCount">0</span></button>
+        </div>
+      </header>
+
+      <div class="messages" id="messages" aria-live="polite">
+        <div class="empty"><div class="empty-emoji">👋</div><p>Chargement des messages…</p></div>
+      </div>
+      <button class="jump" id="jumpBtn" type="button" hidden>↓ Nouveaux messages</button>
+
+      <div class="bottom">
         <div class="typing" id="typing"></div>
         <div class="replybar" id="replyBar" hidden>
-          <div class="replybar-text">↩ Répondre à <b id="replyNick"></b><span id="replyText"></span></div>
-          <button type="button" id="replyCancel" aria-label="Annuler la réponse">✕</button>
+          <div class="replybar-text" id="replyBarText"></div>
+          <button type="button" id="replyCancel" aria-label="Annuler">✕</button>
         </div>
         <form class="composer" id="composer" autocomplete="off">
-          <input id="input" maxlength="500" placeholder="Écris un message…" enterkeyhint="send">
-          <button type="submit" id="sendBtn" aria-label="Envoyer">
-            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
-          </button>
+          <button type="button" class="icon-btn" id="emojiBtn" title="Emojis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01" stroke-width="3"/></svg></button>
+          <input id="input" maxlength="500" placeholder="Écris ton message…" enterkeyhint="send">
+          <button type="submit" class="send" aria-label="Envoyer"><svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6V10l12.6 2-12.6 2z" fill="currentColor" stroke="none"/></svg></button>
         </form>
-      </section>
-
-      <aside class="users" id="users">
-        <h2>En ligne</h2>
-        <ul id="userList"></ul>
-      </aside>
+      </div>
     </main>
+
+    <!-- Membres -->
+    <aside class="members" id="members">
+      <h2><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg> <span>Membres (<span id="memberCount">0</span>)</span></h2>
+      <ul id="memberList"></ul>
+    </aside>
   </div>
+  <div class="scrim" id="scrim"></div>
 
-  <div class="react-pop" id="reactPop" hidden></div>
+  <div class="picker-pop" id="pickerPop" hidden></div>
+  <div class="toast" id="toast" hidden></div>
 
-  <div class="modal" id="joinModal">
+  <!-- Profil -->
+  <div class="modal" id="joinModal" hidden>
     <form class="card" id="joinForm">
-      <div class="avatar big" id="previewAvatar">?</div>
+      <div class="photo-wrap">
+        <div id="previewAvatar"></div>
+        <label class="photo-btn" title="Choisir une photo">
+          <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <input type="file" id="photoInput" accept="image/*" hidden>
+        </label>
+      </div>
+      <button type="button" class="link-btn" id="photoRemove" hidden>Retirer la photo</button>
       <h2 id="joinTitle">Bienvenue sur Bavard</h2>
-      <p id="joinSub">Un seul chat, pour tout le monde. Crée ton profil, il reste enregistré sur cet appareil.</p>
+      <p>Ton profil reste enregistré sur cet appareil.</p>
       <input id="nickInput" maxlength="24" placeholder="Ton pseudo" required>
       <div class="picker-label">Couleur</div>
       <div class="swatches" id="colorPicker"></div>
-      <div class="picker-label">Emoji</div>
+      <div class="picker-label">Emoji (si pas de photo)</div>
       <div class="emojis" id="emojiPicker"></div>
-      <button type="submit" id="joinBtn">Rejoindre le chat</button>
-      <small>Les messages sont publics et archivés pour toujours.</small>
+      <button type="submit" class="primary" id="joinBtn">Rejoindre le chat</button>
     </form>
   </div>
 
-  <div class="modal gate" id="gate" hidden>
+  <!-- Statistiques -->
+  <div class="modal" id="statsModal" hidden>
+    <div class="card">
+      <div class="card-emoji">📊</div>
+      <h2>Statistiques</h2>
+      <div class="stats" id="statsBody"></div>
+      <button type="button" class="primary" id="statsClose">Fermer</button>
+    </div>
+  </div>
+
+  <!-- Mot de passe -->
+  <div class="modal gate" id="gate">
     <form class="card" id="gateForm">
       <div class="card-emoji">🔒</div>
       <h2>Accès protégé</h2>
       <p>Entre le mot de passe pour accéder au chat.</p>
       <input id="gateInput" type="password" placeholder="Mot de passe" autocomplete="off">
-      <button type="submit" id="gateBtn">Entrer</button>
+      <button type="submit" class="primary" id="gateBtn">Entrer</button>
       <small id="gateMsg">&nbsp;</small>
     </form>
   </div>

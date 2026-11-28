@@ -10,8 +10,12 @@ const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net
 const ROOM = 'bavard-global-chat-v1';
 const KIND_MSG = 4269;
 const KIND_REACT = 4270;
+const KIND_EDIT = 4271;
+const KIND_PROFILE = 34269;
 const MSG_FILE = 'archive/messages.jsonl';
 const REACT_FILE = 'archive/reactions.jsonl';
+const EDIT_FILE = 'archive/edits.jsonl';
+const PROFILE_FILE = 'archive/profiles.json';
 const TXT_FILE = 'chat.txt';
 
 const isId = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
@@ -19,6 +23,9 @@ const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\
 
 const messages = new Map(readJsonl(MSG_FILE).map((m) => [m.id, m]));
 const reactions = new Map(readJsonl(REACT_FILE).map((r) => [`${r.msg}|${r.pk}|${r.x}`, r]));
+const edits = new Map(readJsonl(EDIT_FILE).map((x) => [x.msg, x]));
+let profiles = {};
+try { profiles = JSON.parse(fs.readFileSync(PROFILE_FILE, 'utf8')); } catch {}
 
 // On relit 12 h en arrière à chaque passage pour ne rien rater.
 const lastAt = Math.max(0, ...[...messages.values()].map((m) => m.at), ...[...reactions.values()].map((r) => Math.floor(r.at)));
@@ -35,7 +42,7 @@ function fetchRelay(url) {
     const timer = setTimeout(finish, 45000);
     const req = () => {
       batch = 0;
-      const f = { kinds: [KIND_MSG, KIND_REACT], '#t': [ROOM], since, limit: 500 };
+      const f = { kinds: [KIND_MSG, KIND_REACT, KIND_EDIT], '#t': [ROOM], since, limit: 500 };
       if (until) f.until = until;
       ws.send(JSON.stringify(['REQ', 'a' + pages, f]));
     };
@@ -58,7 +65,33 @@ function fetchRelay(url) {
   });
 }
 
-const results = await Promise.all(RELAYS.map(fetchRelay));
+// Profils (événements remplaçables : on demande toujours la dernière version)
+function fetchProfiles(url) {
+  return new Promise((resolve) => {
+    const events = [];
+    let ws;
+    const finish = () => { clearTimeout(timer); try { ws.close(); } catch {} resolve(events); };
+    const timer = setTimeout(finish, 20000);
+    try { ws = new WebSocket(url); } catch { resolve(events); return; }
+    ws.onopen = () => ws.send(JSON.stringify(['REQ', 'p', { kinds: [KIND_PROFILE], '#t': [ROOM] }]));
+    ws.onerror = finish;
+    ws.onclose = finish;
+    ws.onmessage = (m) => {
+      let d; try { d = JSON.parse(m.data); } catch { return; }
+      if (d[0] === 'EVENT' && d[2]) events.push(d[2]);
+      else if (d[0] === 'EOSE' || d[0] === 'CLOSED') finish();
+    };
+  });
+}
+
+const [results, profileResults] = await Promise.all([Promise.all(RELAYS.map(fetchRelay)), Promise.all(RELAYS.map(fetchProfiles))]);
+for (const e of profileResults.flat()) {
+  if (!e || e.kind !== KIND_PROFILE || (profiles[e.pubkey]?.at || 0) >= e.created_at || !verifyEvent(e)) continue;
+  let d; try { d = JSON.parse(e.content); } catch { continue; }
+  if (!d || typeof d !== 'object') continue;
+  const img = typeof d.img === 'string' && d.img.startsWith('data:image/') && d.img.length < 150000 ? d.img : '';
+  profiles[e.pubkey] = { n: String(d.n || '').slice(0, 24), c: String(d.c || '').slice(0, 7), e: String(d.e || '').slice(0, 16), img, a: d.a ? 1 : 0, at: e.created_at };
+}
 let added = 0;
 for (const e of results.flat()) {
   if (!e || !e.tags?.some((t) => t[0] === 't' && t[1] === ROOM)) continue;
@@ -82,8 +115,17 @@ for (const e of results.flat()) {
     if (prev && prev.at >= e.created_at) continue;
     reactions.set(key, { msg, pk: e.pubkey, x: d.x, on: d.on !== false, at: e.created_at });
     added++;
+  } else if (e.kind === KIND_EDIT) {
+    const msg = (e.tags.find((t) => t[0] === 'e') || [])[1];
+    if (!isId(msg) || typeof d.m !== 'string' || !d.m.trim()) continue;
+    const prev = edits.get(msg);
+    if (prev && prev.at >= e.created_at) continue;
+    edits.set(msg, { msg, pk: e.pubkey, m: d.m.slice(0, 500), at: e.created_at });
+    added++;
   }
 }
+const textOf = (m) => { const ed = edits.get(m.id); return ed && ed.pk === m.pk ? ed.m : m.m; };
+const isEdited = (m) => edits.get(m.id)?.pk === m.pk;
 
 const sortedMsgs = [...messages.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 const sortedReacts = [...reactions.values()].sort((a, b) => a.at - b.at);
@@ -100,10 +142,10 @@ function stamp(sec) {
 const oneLine = (s) => String(s).replace(/\s*\n\s*/g, ' ⏎ ');
 
 const txt = sortedMsgs.map((m) => {
-  let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${oneLine(m.m)}`;
+  let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${oneLine(textOf(m))}${isEdited(m) ? ' (modifié)' : ''}`;
   if (m.r) {
     const q = messages.get(m.r);
-    line += ` : (Replies to : "${oneLine(q ? q.m : m.rq)}")`;
+    line += ` : (Replies to : "${oneLine(q ? textOf(q) : m.rq)}")`;
   }
   return line;
 }).join('\n') + (sortedMsgs.length ? '\n' : '');
@@ -112,4 +154,7 @@ fs.mkdirSync('archive', { recursive: true });
 fs.writeFileSync(MSG_FILE, sortedMsgs.map((m) => JSON.stringify(m)).join('\n') + (sortedMsgs.length ? '\n' : ''));
 fs.writeFileSync(REACT_FILE, sortedReacts.map((r) => JSON.stringify(r)).join('\n') + (sortedReacts.length ? '\n' : ''));
 fs.writeFileSync(TXT_FILE, txt);
+const sortedEdits = [...edits.values()].sort((a, b) => a.at - b.at);
+fs.writeFileSync(EDIT_FILE, sortedEdits.map((x) => JSON.stringify(x)).join('\n') + (sortedEdits.length ? '\n' : ''));
+fs.writeFileSync(PROFILE_FILE, JSON.stringify(profiles, null, 1) + '\n');
 console.log(`Relais lus: ${results.map((r) => r.length).join(', ')} événements — ${added} nouveaux — total ${sortedMsgs.length} messages.`);
