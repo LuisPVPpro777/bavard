@@ -273,7 +273,6 @@ function renderMembers() {
     .sort((a, b) => (b.on - a.on) || (a.p === pk ? -1 : b.p === pk ? 1 : a.u.n.localeCompare(b.u.n)));
   const nOn = rows.filter((r) => r.on).length;
   $('onlineCount').textContent = nOn;
-  $('sideCount').textContent = nOn;
   $('memberCount').textContent = rows.length;
   const li = (r) => `<li class="${r.on ? '' : 'off'}">${avatarHtml(r.u, 'sm')}<span class="m-name" style="color:${nameColor(r.u.c)}">${esc(r.u.n)} ${crown(r.u)}${r.p === pk ? ' <span class="you">(toi)</span>' : ''}</span><i class="st"></i></li>`;
   const on = rows.filter((r) => r.on), off = rows.filter((r) => !r.on);
@@ -617,8 +616,7 @@ $('statsBtn').addEventListener('click', () => {
 $('statsClose').addEventListener('click', () => { $('statsModal').hidden = true; });
 $('statsModal').addEventListener('click', (e) => { if (e.target === $('statsModal')) $('statsModal').hidden = true; });
 
-function closeDrawers() { $('sidebar').classList.remove('open'); $('members').classList.remove('open'); $('scrim').classList.remove('show'); }
-$('menuBtn').addEventListener('click', () => { $('sidebar').classList.add('open'); $('scrim').classList.add('show'); });
+function closeDrawers() { $('members').classList.remove('open'); $('scrim').classList.remove('show'); }
 $('membersBtn').addEventListener('click', () => {
   const open = !$('members').classList.contains('open');
   closeDrawers();

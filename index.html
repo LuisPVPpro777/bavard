@@ -8,60 +8,24 @@
   <script>try { const t = localStorage.getItem('bavard.theme'); if (t === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
   <div class="layout">
-    <!-- Menu latéral -->
-    <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <div class="wordmark">bavard<span>.</span></div>
-        <p>discute. simple. rapide.</p>
-      </div>
-      <button class="new-btn" type="button" title="Bientôt disponible" disabled>
-        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Nouveau salon
-      </button>
-
-      <div class="side-section">
-        <div class="side-title"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Salon</div>
-        <a class="side-item active" href="#">
-          <span class="hash">#</span><span class="side-name">général</span>
-          <span class="side-count" id="sideCount">0</span><i class="on-dot"></i>
-        </a>
-      </div>
-
-      <div class="side-section">
-        <div class="side-title"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> Bientôt</div>
-        <div class="side-item muted"><span class="hash">#</span><span class="side-name">…</span></div>
-      </div>
-
-      <div class="side-card">
-        <div class="side-card-icon">🚀</div>
-        <div>
-          <p>D'autres fonctions arrivent bientôt ici !</p>
-          <span class="side-card-link">Patience →</span>
-        </div>
-      </div>
-
-      <div class="side-status"><span class="dot" id="statusDot"></span><span id="statusText">Connexion…</span></div>
-      <div class="side-bottom">
-        <button type="button" id="settingsBtn" title="Mon profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-        <button type="button" id="themeBtn" title="Changer de thème"><svg viewBox="0 0 24 24" id="themeIcon"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-        <button type="button" id="statsBtn" title="Statistiques"><svg viewBox="0 0 24 24"><path d="M6 20V10M12 20V4M18 20v-6"/></svg></button>
-      </div>
-    </aside>
 
     <!-- Chat -->
     <main class="center">
       <header class="chat-head">
-        <button class="icon-btn only-mobile" id="menuBtn" type="button" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         <span class="head-hash">#</span>
         <div class="head-title">
           <h1>général <span class="admin-badge" id="adminBadge" hidden>ADMIN</span></h1>
-          <p>Bienvenue sur Bavard ! 💜</p>
+          <p><span class="dot" id="statusDot"></span><span id="statusText">Connexion…</span></p>
         </div>
         <div class="head-actions">
+          <button type="button" class="head-btn icon" id="settingsBtn" title="Mon profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+          <button type="button" class="head-btn icon" id="themeBtn" title="Changer de thème"><svg viewBox="0 0 24 24" id="themeIcon"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+          <button type="button" class="head-btn icon" id="statsBtn" title="Statistiques"><svg viewBox="0 0 24 24"><path d="M6 20V10M12 20V4M18 20v-6"/></svg></button>
           <button class="head-btn" id="copyBtn" type="button"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span class="hide-sm">Copier le lien</span></button>
           <button class="head-btn" id="membersBtn" type="button" title="Membres"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span id="onlineCount">0</span></button>
         </div>
@@ -141,6 +105,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=3"></script>
+  <script type="module" src="app.js?v=4"></script>
 </body>
 </html>
