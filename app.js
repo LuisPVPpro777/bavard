@@ -12,6 +12,8 @@ const KIND_REACT = 4270;      // réaction
 const KIND_EDIT = 4271;       // modification d'un message
 const KIND_ACTION = 4272;     // action (bisou…)
 const KIND_DELETE = 4273;     // suppression d'un message
+const KIND_VOTE = 4274;       // vote à un sondage
+const MAX_LEN = 2000;         // longueur max d'un message
 const KIND_PROFILE = 34269;   // profil (remplaçable : nom, couleur, emoji, photo)
 const KIND_PRESENCE = 24269;  // présence / "écrit…" (éphémère)
 const HISTORY = 300;
@@ -76,9 +78,10 @@ const store = {
   set(k, v, alsoCookie = false) { try { localStorage.setItem(k, v); } catch {} if (alsoCookie) cookie.set(k, v); },
 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const linkify = (s) => esc(s).replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)"']/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+const linkify = (s) => esc(s).replace(/\b(?:https?:\/\/|www\.)[^\s<]+[^\s<.,;:!?)"'&]/g, (u) => `<a href="${u.startsWith('www.') ? 'https://' + u : u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
 const hue = (pk) => parseInt(pk.slice(0, 6), 16) % 360;
 const cleanNick = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+const cleanStatus = (s) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, 40) : '');
 const validColor = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 const cleanEmoji = (e) => (typeof e === 'string' && e.length <= 16 && !/[\s<>"']/.test(e) ? e : '');
 const validImg = (s) => typeof s === 'string' && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 150000;
@@ -116,7 +119,7 @@ store.set('bavard.sk', skHex, true);
 const sk = fromHex(skHex);
 const pk = getPublicKey(sk);
 
-let profile = { nick: '', color: COLORS[0], emoji: '', img: '', font: '', frame: '' };
+let profile = { nick: '', color: COLORS[0], emoji: '', img: '', font: '', frame: '', status: '' };
 Object.assign(profile, parseJson(store.get('bavard.profile') || '') || {});
 if (!profile.nick) profile.nick = cleanNick(store.get('bavard.nick'));
 if (!validColor(profile.color)) profile.color = COLORS[0];
@@ -124,6 +127,7 @@ profile.emoji = cleanEmoji(profile.emoji);
 if (!validImg(profile.img)) profile.img = '';
 profile.font = validFont(profile.font);
 profile.frame = validFrame(profile.frame);
+profile.status = cleanStatus(profile.status);
 let isAdmin = false;
 
 // ---------- état ----------
@@ -132,6 +136,8 @@ const messages = new Map();   // id -> {id, pk, n, m, c, e, a, r, rq, at, status
 const reactions = new Map();  // `${msg}|${pk}|${x}` -> {msg, pk, x, on, at}
 const edits = new Map();      // msgId -> {msg, pk, m, at}
 const deletions = new Map();  // msgId -> Set(pk de qui a supprimé)
+const votes = new Map();      // `${sondage}|${pk}` -> {poll, pk, o, at}
+const outbox = new Map();     // id -> événement signé (pour « Réessayer »)
 const profiles = new Map();   // pk -> {n, c, e, img, a, at}
 const online = new Map();     // pk -> {last, typingUntil}
 const systems = [];           // {id, at, pk, kind:'join'}
@@ -145,11 +151,11 @@ let msgSeq = 0;               // ordre d'arrivée (départage les messages de la
 
 // Qui est cette personne ? (profil le plus récent, sinon infos du message)
 function who(p, snap) {
-  if (p === pk) return { pk: p, n: profile.nick || 'moi', c: profile.color, e: profile.emoji, img: profile.img, a: isAdmin, f: profile.font, fr: profile.frame };
+  if (p === pk) return { pk: p, n: profile.nick || 'moi', c: profile.color, e: profile.emoji, img: profile.img, a: isAdmin, f: profile.font, fr: profile.frame, st: profile.status };
   const pr = profiles.get(p);
   const c = validColor(pr?.c) ? pr.c : validColor(snap?.c) ? snap.c : `hsl(${hue(p)} 65% 62%)`;
   return { pk: p, n: pr?.n || snap?.n || 'anonyme', c, e: pr ? pr.e : snap?.e || '', img: pr?.img || '', a: !!(pr ? pr.a : snap?.a),
-    f: validFont(pr ? pr.f : snap?.f), fr: validFrame(pr ? pr.fr : snap?.fr) };
+    f: validFont(pr ? pr.f : snap?.f), fr: validFrame(pr ? pr.fr : snap?.fr), st: cleanStatus(pr?.st) };
 }
 function avatarHtml(u, size = '') {
   const e = u.e;
@@ -190,7 +196,7 @@ function upsertProfile(p, d, at, withImg) {
   const prev = profiles.get(p);
   const next = prev ? { ...prev } : { n: 'anonyme', c: '', e: '', img: '', a: false, at: -1, imgAt: -1 };
   if (at >= next.at) {
-    Object.assign(next, { n: cleanNick(d.n) || next.n, c: validColor(d.c) ? d.c : next.c, e: cleanEmoji(d.e), a: !!d.a, f: validFont(d.f), fr: validFrame(d.fr), at });
+    Object.assign(next, { n: cleanNick(d.n) || next.n, c: validColor(d.c) ? d.c : next.c, e: cleanEmoji(d.e), a: !!d.a, f: validFont(d.f), fr: validFrame(d.fr), st: cleanStatus(d.st), at });
   }
   if (withImg && at >= next.imgAt) { next.img = validImg(d.img) ? d.img : ''; next.imgAt = at; }
   profiles.set(p, next);
@@ -199,12 +205,13 @@ function upsertProfile(p, d, at, withImg) {
 function addMessage(o, status = '') {
   const img = validMedia(o.img) ? o.img : '';
   const gif = validGif(o.gif) ? o.gif : '';
-  if (!isId(o.id) || typeof (o.m ?? '') !== 'string' || (!String(o.m ?? '').trim() && !img && !gif && !o.del)) return false;
+  const poll = cleanPoll(o.poll);
+  if (!isId(o.id) || typeof (o.m ?? '') !== 'string' || (!String(o.m ?? '').trim() && !img && !gif && !o.del && !poll)) return false;
   if (o.del) addDelete(o.id, o.pk);
   const known = messages.get(o.id);
   if (known) { if (known.status && !status) { known.status = ''; queueRender(); } return false; }
   messages.set(o.id, {
-    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: String(o.m ?? '').slice(0, 500), img, gif, c: validColor(o.c) ? o.c : '',
+    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: String(o.m ?? '').slice(0, MAX_LEN), img, gif, poll, c: validColor(o.c) ? o.c : '',
     e: cleanEmoji(o.e), a: !!o.a, f: validFont(o.f), fr: validFrame(o.fr), r: isId(o.r) ? o.r : '', rq: typeof o.rq === 'string' ? o.rq.slice(0, 140) : '',
     at: Math.min(o.at, now() + 60), status, seq: ++msgSeq,
   });
@@ -224,7 +231,20 @@ function addEdit(o) {
   if (!isId(o.msg) || typeof o.m !== 'string' || !o.m.trim()) return;
   const prev = edits.get(o.msg);
   if (prev && prev.at >= o.at) return;
-  edits.set(o.msg, { msg: o.msg, pk: o.pk, m: o.m.slice(0, 500), at: o.at });
+  edits.set(o.msg, { msg: o.msg, pk: o.pk, m: o.m.slice(0, MAX_LEN), at: o.at });
+  queueRender();
+}
+function cleanPoll(p) {
+  if (!p || typeof p !== 'object' || typeof p.q !== 'string' || !Array.isArray(p.o)) return null;
+  const o = p.o.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 60)).slice(0, 6);
+  return p.q.trim() && o.length >= 2 ? { q: p.q.trim().slice(0, 140), o } : null;
+}
+function addVote(o) {
+  if (!isId(o.poll) || !Number.isInteger(o.o) || o.o < -1 || o.o > 5) return;
+  const key = `${o.poll}|${o.pk}`;
+  const prev = votes.get(key);
+  if (prev && prev.at > o.at) return;
+  votes.set(key, { poll: o.poll, pk: o.pk, o: o.o, at: o.at });
   queueRender();
 }
 function addDelete(msg, p) {
@@ -278,18 +298,19 @@ function msgHtml(m, first, reacts) {
   }
   const mine = m.pk === pk;
   const big = text && onlyEmoji(text) ? ' big-emoji' : '';
-  const fk = !gone && !m.img && !m.gif ? fxKey(text) : null;
+  const fk = !gone && !m.img && !m.gif && !m.poll ? fxKey(text) : null;
   const msrc = gone ? '' : m.img ? mediaSrc(m.img) : m.gif;
   const font = u.f ? ` f-${u.f}` : '';
   const media = msrc ? `<img class="media${m.gif && !m.img ? ' gif' : ''} ${m.status}" src="${esc(msrc)}" alt="${m.gif ? 'GIF' : 'Image'}" loading="lazy" data-full>` : '';
   const body = gone ? `<div class="text deleted">${ICON.ban}Ce message a été supprimé</div>`
+    : m.poll ? pollHtml(m)
     : text || edited ? `<div class="text${big}${font} ${m.status}"${fk ? ` data-fx="${esc(fk)}" title="Rejouer l’effet"` : ''}>${fk ? `<span class="fx-e">${esc(text.trim())}</span>` : linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}</div>` : '';
   return `<div class="msg ${first ? 'first' : 'cont'}${menuMsg?.id === m.id ? ' held' : ''}${gone ? ' gone' : ''}" data-id="${m.id}">${ref}
     <div class="row">
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
       <div class="content">
         ${first ? `<div class="head"><b class="name" data-pk="${m.pk}" style="color:${nameColor(u.c)}">${esc(u.n)}</b>${crown(u)}<time title="${dayFmt.format(m.at * 1000)}">${hm(m.at)}</time></div>` : ''}
-        ${body}${media}
+        ${body}${media}${m.status === 'failed' ? `<div class="retry-row">Pas envoyé · <button type="button" data-act="retry">↻ Réessayer</button> · <button type="button" data-act="discard">Effacer</button></div>` : ''}
         ${chips}
       </div>
     </div>
@@ -318,6 +339,7 @@ function render(keepFromBottom = null) {
   let html = hidden ? `<button class="older" data-act="older">Afficher ${Math.min(hidden, PAGE)} messages plus anciens</button>` : '';
   let lastDay = '';
   let prev = null;
+  let newLineDone = false;
   for (const it of items.slice(hidden)) {
     const d = new Date(it.at * 1000).toDateString();
     if (d !== lastDay) {
@@ -346,6 +368,7 @@ function render(keepFromBottom = null) {
       continue;
     }
     const m = it.m;
+    if (!newLineDone && readMark && m.at > readMark && m.pk !== pk && !isDeleted(m)) { newLineDone = true; html += '<div class="new-line" id="newLine"><span>Nouveaux messages</span></div>'; prev = null; }
     const first = !prev || prev.pk !== m.pk || m.r || m.at - prev.at > 420;
     html += msgHtml(m, first, reacts);
     prev = m;
@@ -353,7 +376,7 @@ function render(keepFromBottom = null) {
   const prevTop = list.scrollTop;
   list.innerHTML = html;
   if (keepFromBottom !== null) list.scrollTop = list.scrollHeight - keepFromBottom;
-  else if (stick) { list.scrollTop = list.scrollHeight; $('jumpBtn').hidden = true; }
+  else if (stick) { list.scrollTop = list.scrollHeight; newBelow = 0; updateJump(); }
   else { list.scrollTop = prevTop; }
 }
 
@@ -370,13 +393,17 @@ function renderMembers() {
   const nOn = rows.filter((r) => r.on).length;
   $('onlineCount').textContent = nOn;
   $('memberCount').textContent = rows.length;
-  const li = (r) => `<li class="${r.on ? '' : 'off'}" data-pk="${r.p}">${avatarHtml(r.u, 'sm')}<span class="m-name" style="color:${nameColor(r.u.c)}">${esc(r.u.n)} ${crown(r.u)}${r.p === pk ? ' <span class="you">(toi)</span>' : ''}</span><i class="st"></i></li>`;
+  const li = (r) => `<li class="${r.on ? '' : 'off'}" data-pk="${r.p}">${avatarHtml(r.u, 'sm')}<span class="m-name" style="color:${nameColor(r.u.c)}">${esc(r.u.n)} ${crown(r.u)}${r.p === pk ? ' <span class="you">(toi)</span>' : ''}${r.u.st ? `<small class="m-status">${esc(r.u.st)}</small>` : ''}</span><i class="st"></i></li>`;
   const on = rows.filter((r) => r.on), off = rows.filter((r) => !r.on);
   $('memberList').innerHTML = `<li class="sep">En ligne — ${on.length}</li>${on.map(li).join('')}`
     + (off.length ? `<li class="sep">Hors ligne — ${off.length}</li>${off.slice(0, 50).map(li).join('')}` : '');
   const typers = [...online.entries()].filter(([k, u]) => k !== pk && u.typingUntil > Date.now()).map(([k]) => who(k).n);
-  $('typing').textContent = typers.length === 0 ? '' : typers.length === 1 ? `${typers[0]} est en train d'écrire…`
-    : typers.length < 4 ? `${typers.join(', ')} écrivent…` : 'Plusieurs personnes écrivent…';
+  const tTxt = typers.length === 0 ? '' : typers.length === 1 ? `${typers[0]} est en train d'écrire`
+    : typers.length < 4 ? `${typers.join(', ')} écrivent` : 'Plusieurs personnes écrivent';
+  if ($('typing').dataset.t !== tTxt) {
+    $('typing').dataset.t = tTxt;
+    $('typing').innerHTML = tTxt ? `<span class="dots"><i></i><i></i><i></i></span>${esc(tTxt)}` : '';
+  }
 }
 function updateStatus() {
   let up = 0;
@@ -384,7 +411,28 @@ function updateStatus() {
   $('statusDot').className = 'dot ' + (up > 0 ? 'ok' : loaded ? 'bad' : '');
   $('statusText').textContent = up > 0 ? `Connecté · ${up}/${RELAYS.length} relais` : loaded ? 'Hors ligne' : 'Connexion…';
 }
-const updateTitle = () => { document.title = (unread ? `(${unread}) ` : '') + 'Bavard — chat'; };
+const updateTitle = () => { document.title = (unread ? `(${unread}) ` : '') + 'Bavard — chat'; updateFavicon(); };
+// Pastille rouge avec le nombre de non-lus sur l'icône de l'onglet
+const FAVICON_BASE = document.getElementById('favicon')?.href || '';
+let favImg = null;
+function updateFavicon() {
+  const link = document.getElementById('favicon');
+  if (!link) return;
+  if (!unread) { link.href = FAVICON_BASE; return; }
+  const draw = () => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const g = cv.getContext('2d');
+    g.drawImage(favImg, 0, 0, 64, 64);
+    g.fillStyle = '#ef4444';
+    g.beginPath(); g.arc(46, 18, 18, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.font = 'bold 24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(unread > 9 ? '9+' : String(unread), 46, 19);
+    link.href = cv.toDataURL('image/png');
+  };
+  if (favImg?.complete) draw();
+  else { favImg = new Image(); favImg.onload = draw; favImg.src = 'icon-192.png'; }
+}
 
 // ---------- réseau ----------
 const tagValue = (e, name) => (e.tags.find((t) => t[0] === name) || [])[1];
@@ -397,12 +445,14 @@ function onEvent(e) {
       const u = online.get(e.pubkey);
       if (u) u.typingUntil = 0;
       if (isNew && loaded && e.pubkey !== pk && document.hidden) { unread++; updateTitle(); }
+      if (isNew && loaded && e.pubkey !== pk && now() - e.created_at < 60) { playSound(); if (!nearBottom()) { newBelow++; updateJump(); } }
       if (isNew && loaded && e.pubkey !== pk && !document.hidden && now() - e.created_at < 30 && !d.img && !d.gif) { const k = fxKey(d.m); if (k) fxFor(e.id, k); }
       break;
     }
     case KIND_REACT: addReaction({ msg: tagValue(e, 'e'), pk: e.pubkey, x: d.x, on: d.on, at: e.created_at }); break;
     case KIND_EDIT: addEdit({ msg: tagValue(e, 'e'), pk: e.pubkey, m: d.m, at: e.created_at }); break;
     case KIND_DELETE: addDelete(tagValue(e, 'e'), e.pubkey); break;
+    case KIND_VOTE: addVote({ poll: tagValue(e, 'e'), pk: e.pubkey, o: d.o, at: e.created_at }); break;
     case KIND_ACTION: onAction(e, d); break;
     case KIND_PROFILE: if (e.pubkey !== pk) upsertProfile(e.pubkey, d, e.created_at, true); break;
     case KIND_PRESENCE: {
@@ -424,13 +474,14 @@ function onEvent(e) {
   }
 }
 
-const sign = (kind, payload, tags = []) =>
-  finalizeEvent({ kind, created_at: now(), tags: [['t', ROOM], ...tags], content: JSON.stringify(payload) }, sk);
+const sign = (kind, payload, tags = [], at = now()) =>
+  finalizeEvent({ kind, created_at: at, tags: [['t', ROOM], ...tags], content: JSON.stringify(payload) }, sk);
 const publish = (evt) => Promise.any(pool.publish(RELAYS, evt));
 const me = () => {
   const o = { n: profile.nick, c: profile.color, e: profile.emoji, a: isAdmin ? 1 : 0 };
   if (profile.font) o.f = profile.font;
   if (profile.frame) o.fr = profile.frame;
+  if (profile.status) o.st = profile.status;
   return o;
 };
 
@@ -448,19 +499,37 @@ function fxTarget(id) {
 function fxFor(id, key) {
   requestAnimationFrame(() => requestAnimationFrame(() => playFx(key, fxTarget(id))));
 }
-async function sendMessage(text, reply, img = '', gif = '') {
+async function sendMessage(text, reply, img = '', gif = '', extra = {}) {
   const payload = { ...me(), m: text };
   if (img) payload.img = img;
   if (gif) payload.gif = gif;
+  if (extra.poll) payload.poll = extra.poll;
   const tags = [];
   if (reply) { payload.r = reply.id; payload.rq = truncate(textOf(reply) || (reply.gif && !reply.img ? 'GIF' : '📷 Image'), 140); tags.push(['e', reply.id]); }
-  const evt = sign(KIND_MSG, payload, tags);
+  const evt = sign(KIND_MSG, payload, tags, now() + (extra.offset || 0));
+  outbox.set(evt.id, evt);
+  readMark = 0; noteSeen();
   addMessage({ id: evt.id, pk, ...payload, at: evt.created_at }, 'pending');
-  if (!img && !gif) { const k = fxKey(text); if (k) fxFor(evt.id, k); }
+  if (!img && !gif && !extra.poll) { const k = fxKey(text); if (k) fxFor(evt.id, k); }
   render(0);
   const m = messages.get(evt.id);
-  try { await publish(evt); m.status = ''; notifyOthers(evt); } catch { m.status = 'failed'; if (img) toast('Image refusée par les relais (trop lourde ?)'); }
+  await deliver(evt, !!img);
+}
+// Envoie (ou renvoie) un message déjà signé
+async function deliver(evt, isImg) {
+  const m = messages.get(evt.id);
+  if (!m) return;
+  m.status = 'pending'; queueRender();
+  // Délai max : sans réponse des relais, le message passe en « Pas envoyé » (bouton Réessayer)
+  const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('délai dépassé')), 8000));
+  try { await Promise.race([publish(evt), timeout]); m.status = ''; outbox.delete(evt.id); notifyOthers(evt); }
+  catch { m.status = 'failed'; if (isImg) toast('Image refusée par les relais (trop lourde ?)'); }
   queueRender();
+}
+function sendVote(pollId, o) {
+  const evt = sign(KIND_VOTE, { o }, [['e', pollId]]);
+  addVote({ poll: pollId, pk, o, at: evt.created_at + 0.5 });
+  publish(evt).catch(() => toast('Vote non envoyé'));
 }
 function sendEdit(msg, text) {
   if (text === textOf(msg)) return;
@@ -487,24 +556,25 @@ function toggleReaction(msgId, x) {
 async function loadArchive() {
   const base = `https://raw.githubusercontent.com/${REPO}/main/archive/`;
   const get = (f) => fetch(base + f + '?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
-  const [msgs, reacts, eds, profs, dels] = await Promise.all(['messages.jsonl', 'reactions.jsonl', 'edits.jsonl', 'profiles.json', 'deletions.jsonl'].map(get));
+  const [msgs, reacts, eds, profs, dels, vts] = await Promise.all(['messages.jsonl', 'reactions.jsonl', 'edits.jsonl', 'profiles.json', 'deletions.jsonl', 'votes.jsonl'].map(get));
   const lines = (s) => s.split('\n').map(parseJson).filter(Boolean);
   for (const o of lines(msgs)) addMessage(o);
   for (const o of lines(reacts)) addReaction(o);
   for (const o of lines(eds)) addEdit(o);
   for (const o of lines(dels)) addDelete(o.msg, o.pk);
+  for (const o of lines(vts)) addVote(o);
   for (const [p, d] of Object.entries(parseJson(profs) || {})) if (p !== pk) upsertProfile(p, d, d.at || 0, true);
 }
 
 function connect() {
   pool.subscribeMany(RELAYS, [
     { kinds: [KIND_MSG], '#t': [ROOM], limit: HISTORY },
-    { kinds: [KIND_REACT, KIND_EDIT, KIND_ACTION, KIND_DELETE], '#t': [ROOM], limit: 2000 },
+    { kinds: [KIND_REACT, KIND_EDIT, KIND_ACTION, KIND_DELETE, KIND_VOTE], '#t': [ROOM], limit: 3000 },
     { kinds: [KIND_PROFILE], '#t': [ROOM] },
     { kinds: [KIND_PRESENCE], '#t': [ROOM], since: now() - ONLINE_TTL },
   ], {
     onevent: onEvent,
-    oneose() { loaded = true; queueRender(); updateStatus(); },
+    oneose() { loaded = true; queueRender(); updateStatus(); setTimeout(scrollToNewLine, 400); },
   });
   loadArchive();
   setTimeout(() => { loaded = true; queueRender(); }, 6000);
@@ -561,7 +631,7 @@ function setMode(m) {
   mode = m;
   const bar = $('replyBar');
   bar.hidden = !m;
-  if (!m) { if ($('input').dataset.editing) { $('input').value = ''; delete $('input').dataset.editing; } return; }
+  if (!m) { if ($('input').dataset.editing) { $('input').value = ''; delete $('input').dataset.editing; autosize(); } return; }
   if (m.type === 'reply') {
     const u = who(m.msg.pk, m.msg);
     $('replyBarText').innerHTML = `Répondre à <b style="color:${nameColor(u.c)}">@${esc(u.n)}</b> — ${esc(truncate(textOf(m.msg), 90))}`;
@@ -569,6 +639,7 @@ function setMode(m) {
     $('replyBarText').innerHTML = '✏️ <b>Modification du message</b> — Échap pour annuler';
     $('input').value = textOf(m.msg);
     $('input').dataset.editing = '1';
+    autosize();
   }
   $('input').focus();
 }
@@ -595,6 +666,10 @@ list.addEventListener('click', (e) => {
   if (act === 'reply') { setMode({ type: 'reply', msg: messages.get(id) }); return; }
   if (act === 'edit') { setMode({ type: 'edit', msg: messages.get(id) }); return; }
   if (act === 'react') { openPicker(e.target.closest('[data-act]'), { type: 'react', id }); return; }
+  if (act === 'retry') { const evt = outbox.get(id); if (evt) deliver(evt, !!messages.get(id)?.img); return; }
+  if (act === 'discard') { messages.delete(id); outbox.delete(id); queueRender(); return; }
+  const opt = e.target.closest('[data-vote]');
+  if (opt) { const m = messages.get(id); const cur = myVote(id); const o = +opt.dataset.vote; sendVote(id, cur === o ? -1 : o); vibrate(8); return; }
   if (act === 'more') { const r = e.target.closest('[data-act]').getBoundingClientRect(); openMsgMenu(id, r.right, r.bottom + 4); return; }
   const giftBtn = e.target.closest('[data-gift]');
   if (giftBtn) { const gid = giftBtn.dataset.gift; const s = systems.find((x) => x.id === 'act' + gid); if (s && !giftShowing) playGift(gid, s.to === pk && !openedGifts.has(gid)); return; }
@@ -754,16 +829,70 @@ list.addEventListener('pointerup', (e) => { if (g && e.pointerId === g.pid) endG
 list.addEventListener('pointercancel', (e) => { if (g && e.pointerId === g.pid) endGesture(false); });
 // Après un appui long ou un glissé, on ignore le "clic" qui suit (pas d'ouverture d'image, etc.)
 list.addEventListener('click', (e) => { if (Date.now() - swallowClick < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
-list.addEventListener('scroll', () => { if (!pop.hidden && pickerTarget?.type === 'react') closePicker(); $('jumpBtn').hidden = nearBottom(); });
-$('jumpBtn').addEventListener('click', () => { list.scrollTop = list.scrollHeight; });
+list.addEventListener('scroll', () => {
+  if (!pop.hidden && pickerTarget?.type === 'react') closePicker();
+  if (nearBottom()) { newBelow = 0; noteSeen(); }
+  updateJump();
+});
+$('jumpBtn').addEventListener('click', () => { list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }); newBelow = 0; updateJump(); });
+
+// ---------- bouton « ↓ » avec compteur, ligne « Nouveaux messages » ----------
+let newBelow = 0;
+function updateJump() {
+  const b = $('jumpBtn');
+  b.hidden = nearBottom();
+  b.textContent = newBelow ? `↓ ${newBelow} nouveau${newBelow > 1 ? 'x' : ''} message${newBelow > 1 ? 's' : ''}` : '↓ Revenir en bas';
+  b.classList.toggle('has-new', newBelow > 0);
+}
+// readMark : date du dernier message vu (la ligne « Nouveaux messages » se place juste après)
+let readMark = +(store.get('bavard.lastSeen') || 0);
+const latestAt = () => { let t = 0; for (const m of messages.values()) if (m.at > t) t = m.at; return t; };
+function noteSeen() {
+  if (document.hidden || !nearBottom()) return;
+  const t = latestAt();
+  if (t) store.set('bavard.lastSeen', String(t));
+}
+document.addEventListener('visibilitychange', () => {
+  // On revient sur le chat : la ligne se place après le dernier message déjà vu
+  if (document.hidden) { if (nearBottom()) readMark = latestAt(); }
+  else noteSeen();
+});
+// Au premier affichage : on se place sur la ligne « Nouveaux messages » s'il y en a une
+let scrolledToNew = false;
+function scrollToNewLine() {
+  if (scrolledToNew || !loaded) return;
+  const nl = document.getElementById('newLine');
+  scrolledToNew = true;
+  if (nl) list.scrollTop = Math.max(0, nl.offsetTop - list.clientHeight * .3);
+}
 
 // ---------- saisie ----------
 let lastTyping = 0;
+const coarse = matchMedia('(hover: none)').matches;
+// La barre d'écriture grandit avec le texte (jusqu'à ~6 lignes)
+function autosize() {
+  const t = $('input');
+  t.style.height = 'auto';
+  t.style.height = Math.min(t.scrollHeight, 150) + 'px';
+  t.style.overflowY = t.scrollHeight > 150 ? 'auto' : 'hidden';
+}
+let draftTimer = 0;
 $('input').addEventListener('input', () => {
+  autosize();
   if (mode?.type !== 'edit' && Date.now() - lastTyping > 3000 && $('input').value.trim()) { lastTyping = Date.now(); sendPresence(true); }
+  // Brouillon gardé sur l'appareil
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => { if (mode?.type !== 'edit') store.set('bavard.draft', $('input').value); }, 300);
 });
+{
+  const d = store.get('bavard.draft');
+  if (d) { $('input').value = d; requestAnimationFrame(autosize); }
+}
+if (coarse) $('input').setAttribute('enterkeyhint', 'enter');
 $('input').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { setMode(null); closePicker(); }
+  // Ordinateur : Entrée envoie, Maj+Entrée va à la ligne. Téléphone : Entrée va à la ligne (bouton pour envoyer).
+  if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); return; }
   if (e.key === 'ArrowUp' && !$('input').value) {
     const last = sortedMessages().reverse().find((m) => m.pk === pk);
     if (last) { e.preventDefault(); setMode({ type: 'edit', msg: last }); }
@@ -772,26 +901,38 @@ $('input').addEventListener('keydown', (e) => {
 $('composer').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('input').value.trim();
-  if (!text && !(attachment && mode?.type !== 'edit')) return;
+  if (!text && !(attachments.length && mode?.type !== 'edit')) return;
   if (!profile.nick) { openProfile(); return; }
   $('input').value = '';
+  autosize();
+  store.set('bavard.draft', '');
   lastTyping = 0;
   $('suggest').hidden = true;
-  if (mode?.type !== 'edit' && !attachment && text.startsWith('/') && runCommand(text)) { setMode(null); return; }
+  if (mode?.type !== 'edit' && !attachments.length && text.startsWith('/') && runCommand(text)) { setMode(null); return; }
   if (mode?.type === 'edit') { if (text) sendEdit(mode.msg, text); }
-  else { sendMessage(text, mode?.type === 'reply' ? mode.msg : null, attachment || ''); setAttachment(null); }
+  else if (attachments.length) {
+    // Plusieurs images : une par message (le texte va avec la première), dans l'ordre
+    const imgs = attachments.slice();
+    const reply = mode?.type === 'reply' ? mode.msg : null;
+    clearAttachments();
+    imgs.forEach((url, i) => sendMessage(i === 0 ? text : '', i === 0 ? reply : null, url, '', { offset: i }));
+  } else sendMessage(text, mode?.type === 'reply' ? mode.msg : null);
   delete $('input').dataset.editing;
   setMode(null);
   closePicker();
 });
 
 // ---------- images ----------
-let attachment = null;
-function setAttachment(url, info = '') {
-  attachment = url;
-  $('attachBar').hidden = !url;
-  if (url) { $('attachImg').src = url; $('attachInfo').textContent = info; $('input').focus(); }
+const MAX_IMAGES = 10;
+let attachments = [];
+function renderAttachments() {
+  $('attachBar').hidden = !attachments.length;
+  $('attachList').innerHTML = attachments.map((u, i) => `<span class="att"><img src="${u}" alt=""><button type="button" data-rm="${i}" aria-label="Retirer">✕</button></span>`).join('');
+  const kb = Math.round(attachments.reduce((t, u) => t + u.length * .75, 0) / 1024);
+  $('attachInfo').textContent = attachments.length === 1 ? `1 image · ${kb} Ko` : `${attachments.length} images · ${kb} Ko`;
 }
+function clearAttachments() { attachments = []; renderAttachments(); }
+$('attachList').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { attachments.splice(+b.dataset.rm, 1); renderAttachments(); } });
 async function compressImage(file) {
   const bmp = await createImageBitmap(file);
   const cv = document.createElement('canvas');
@@ -807,18 +948,21 @@ async function compressImage(file) {
   }
   throw new Error('trop lourde');
 }
-async function pickImage(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  try {
-    const url = await compressImage(file);
-    setAttachment(url, `Image · ${Math.round(url.length * 0.75 / 1024)} Ko — Entrée pour envoyer`);
-  } catch { toast('Image illisible ou trop lourde'); }
+async function pickImages(files) {
+  const imgs = [...(files || [])].filter((f) => f.type.startsWith('image/'));
+  if (!imgs.length) return;
+  const room = MAX_IMAGES - attachments.length;
+  if (imgs.length > room) toast(`${MAX_IMAGES} images maximum à la fois`);
+  for (const f of imgs.slice(0, Math.max(0, room))) {
+    try { attachments.push(await compressImage(f)); renderAttachments(); } catch { toast('Image illisible ou trop lourde'); }
+  }
+  $('input').focus();
 }
-$('imgInput').addEventListener('change', (e) => { pickImage(e.target.files[0]); e.target.value = ''; });
-$('attachCancel').addEventListener('click', () => setAttachment(null));
+$('imgInput').addEventListener('change', (e) => { pickImages(e.target.files); e.target.value = ''; });
+$('attachCancel').addEventListener('click', clearAttachments);
 $('input').addEventListener('paste', (e) => {
-  const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
-  if (f) { e.preventDefault(); pickImage(f); }
+  const fs = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/'));
+  if (fs.length) { e.preventDefault(); pickImages(fs); }
 });
 {
   const center = document.querySelector('.center');
@@ -826,7 +970,7 @@ $('input').addEventListener('paste', (e) => {
   center.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { depth++; center.classList.add('drag'); } });
   center.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; center.classList.remove('drag'); } });
   center.addEventListener('dragover', (e) => e.preventDefault());
-  center.addEventListener('drop', (e) => { e.preventDefault(); depth = 0; center.classList.remove('drag'); pickImage(e.dataTransfer.files[0]); });
+  center.addEventListener('drop', (e) => { e.preventDefault(); depth = 0; center.classList.remove('drag'); pickImages(e.dataTransfer.files); });
 }
 list.addEventListener('click', (e) => {
   const img = e.target.closest('img[data-full]');
@@ -1080,6 +1224,7 @@ window.addEventListener('resize', () => { if (!isMobile()) closeGifs(); });
 const COMMANDS = [
   { name: 'kiss', args: 'pseudo', desc: 'Envoie un bisou animé 💋', run: (target) => sendAction('kiss', target) },
   { name: 'gift', args: 'pseudo', optional: true, desc: 'Offre un cadeau surprise 🎁', run: (target) => openGift(target) },
+  { name: 'sondage', args: 'question', optional: true, desc: 'Crée un sondage 📊', run: (q) => openPoll(q) },
 ];
 function knownMembers() {
   const seen = new Set([pk]);
@@ -1112,7 +1257,7 @@ function runCommand(text) {
     const target = findMember(m[2]);
     if (!target) { toast(`Personne ne s'appelle « ${m[2].trim()} »`); return true; }
     cmd.run(target);
-  } else cmd.run(m[2]);
+  } else cmd.run(m[2].trim());
   return true;
 }
 
@@ -1504,6 +1649,8 @@ function renderDraft() {
 function openProfile() {
   draft = { ...profile };
   $('nickInput').value = profile.nick;
+  $('statusInput').value = profile.status || '';
+  $('statusChips').innerHTML = STATUS_PRESETS.map((s) => `<button type="button" class="chip-btn" data-st="${esc(s)}">${esc(s)}</button>`).join('');
   const editing = !!profile.nick;
   $('joinTitle').textContent = editing ? 'Ton profil' : 'Bienvenue sur Bavard';
   $('joinBtn').textContent = editing ? 'Enregistrer' : 'Rejoindre le chat';
@@ -1551,7 +1698,7 @@ $('joinForm').addEventListener('submit', (e) => {
   const n = cleanNick($('nickInput').value);
   if (!n) return;
   const next = { nick: n, color: validColor(draft.color) ? draft.color : COLORS[0], emoji: cleanEmoji(draft.emoji), img: validImg(draft.img) ? draft.img : '',
-    font: validFont(draft.font), frame: validFrame(draft.frame) };
+    font: validFont(draft.font), frame: validFrame(draft.frame), status: cleanStatus($('statusInput').value) };
   const changed = JSON.stringify(profile) !== JSON.stringify(next);
   profile = next;
   store.set('bavard.profile', JSON.stringify(profile));
@@ -1563,6 +1710,12 @@ $('joinForm').addEventListener('submit', (e) => {
 });
 $('joinModal').addEventListener('click', (e) => { if (e.target === $('joinModal') && profile.nick) $('joinModal').hidden = true; });
 $('settingsBtn').addEventListener('click', openProfile);
+const STATUS_PRESETS = ['🟢 Dispo', '😴 Dodo', '🎮 En jeu', '📚 En cours', '🍕 À table', '🚗 En route', '💼 Au travail', '🎧 Musique'];
+$('statusChips').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-st]');
+  if (!b) return;
+  $('statusInput').value = $('statusInput').value === b.dataset.st ? '' : b.dataset.st;
+});
 
 // ---------- fiche d'une personne (clic sur sa photo ou son pseudo) ----------
 function openUser(p) {
@@ -1579,6 +1732,7 @@ function openUser(p) {
     <button type="button" class="uc-avatar${u.img ? ' has-img' : ''}" data-uc="photo" aria-label="Agrandir la photo">${avatarHtml(u, 'xxl')}</button>
     <div class="uc-body">
       <h2 style="color:${nameColor(c)}">${esc(u.n)} ${crown(u)}</h2>
+      ${u.st ? `<p class="uc-custom">${esc(u.st)}</p>` : ''}
       <p class="uc-status"><i class="st${on ? ' on' : ''}"></i>${on ? 'En ligne' : 'Hors ligne'}${me ? ' · c’est toi' : ''}${u.a ? ' · Admin' : ''}</p>
       ${font || frame ? `<div class="uc-tags">${frame ? `<span>Contour : ${esc(frame.label)}</span>` : ''}${font ? `<span class="f-${font.id}">Police : ${esc(font.label)}</span>` : ''}</div>` : ''}
       ${me ? '<button type="button" class="primary" data-uc="edit">Modifier mon profil</button>' : ''}
@@ -1663,6 +1817,164 @@ $('membersBtn').addEventListener('click', () => {
 });
 $('scrim').addEventListener('click', closeDrawers);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { unread = 0; updateTitle(); } });
+
+// ---------- son des messages ----------
+let soundOn = store.get('bavard.sound') !== '0';
+let actx = null;
+function unlockAudio() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+  } catch {}
+}
+document.addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
+document.addEventListener('keydown', unlockAudio, { once: true, capture: true });
+let lastSound = 0;
+// Petit « ding » doux, seulement si le chat n'est pas sous tes yeux
+function playSound() {
+  if (!soundOn || !actx || (!document.hidden && document.hasFocus()) || Date.now() - lastSound < 1500) return;
+  lastSound = Date.now();
+  try {
+    const t = actx.currentTime;
+    for (const [f, d] of [[880, 0], [1320, .09]]) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t + d);
+      g.gain.linearRampToValueAtTime(.12, t + d + .015);
+      g.gain.exponentialRampToValueAtTime(.0001, t + d + .35);
+      o.connect(g).connect(actx.destination);
+      o.start(t + d); o.stop(t + d + .4);
+    }
+  } catch {}
+}
+function setSoundBtn() {
+  $('soundBtn').classList.toggle('off', !soundOn);
+  $('soundBtn').dataset.label = soundOn ? 'Son des messages : activé' : 'Son des messages : coupé';
+  $('soundBtn').title = $('soundBtn').dataset.label;
+}
+setSoundBtn();
+$('soundBtn').addEventListener('click', () => {
+  soundOn = !soundOn;
+  store.set('bavard.sound', soundOn ? '1' : '0');
+  setSoundBtn();
+  unlockAudio();
+  toast(soundOn ? '🔊 Son des messages activé' : '🔇 Son des messages coupé');
+});
+
+// ---------- sondages ----------
+function myVote(pollId) { const v = votes.get(`${pollId}|${pk}`); return v ? v.o : -1; }
+function pollHtml(m) {
+  const counts = m.poll.o.map(() => []);
+  for (const v of votes.values()) if (v.poll === m.id && v.o >= 0 && v.o < counts.length) counts[v.o].push(v.pk);
+  const total = counts.reduce((t, c) => t + c.length, 0);
+  const mine = myVote(m.id);
+  return `<div class="poll ${m.status}">
+    <div class="poll-q">📊 ${esc(m.poll.q)}</div>
+    ${m.poll.o.map((o, i) => {
+      const n = counts[i].length, pct = total ? Math.round((n / total) * 100) : 0;
+      const faces = counts[i].slice(0, 4).map((p) => avatarHtml({ ...who(p), pk: '' }, 'xs')).join('');
+      return `<button type="button" class="poll-opt${mine === i ? ' mine' : ''}" data-vote="${i}">
+        <span class="poll-bar" style="width:${pct}%"></span>
+        <span class="poll-check">${mine === i ? '✓' : ''}</span><span class="poll-label">${esc(o)}</span>
+        <span class="poll-faces">${faces}</span><span class="poll-n">${n}</span></button>`;
+    }).join('')}
+    <div class="poll-foot">${total} vote${total > 1 ? 's' : ''} · touche un choix pour voter${mine >= 0 ? ' (re-touche pour retirer)' : ''}</div>
+  </div>`;
+}
+function pollRow(v = '') { return `<div class="poll-row"><input class="field" maxlength="60" placeholder="Choix" value="${esc(v)}"><button type="button" class="link-btn" data-prm>✕</button></div>`; }
+function openPoll(q = '') {
+  if (!profile.nick) { openProfile(); return; }
+  $('pollQ').value = typeof q === 'string' ? q : '';
+  $('pollOpts').innerHTML = pollRow() + pollRow();
+  $('pollModal').hidden = false;
+  setTimeout(() => ($('pollQ').value ? $('pollOpts').querySelector('input') : $('pollQ')).focus(), 50);
+}
+$('pollAdd').addEventListener('click', () => {
+  if ($('pollOpts').children.length >= 6) { toast('6 choix maximum'); return; }
+  $('pollOpts').insertAdjacentHTML('beforeend', pollRow());
+  $('pollOpts').lastElementChild.querySelector('input').focus();
+});
+$('pollOpts').addEventListener('click', (e) => { if (e.target.closest('[data-prm]') && $('pollOpts').children.length > 2) e.target.closest('.poll-row').remove(); });
+$('pollCancel').addEventListener('click', () => { $('pollModal').hidden = true; });
+$('pollModal').addEventListener('click', (e) => { if (e.target === $('pollModal')) $('pollModal').hidden = true; });
+$('pollForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const poll = cleanPoll({ q: $('pollQ').value, o: [...$('pollOpts').querySelectorAll('input')].map((i) => i.value) });
+  if (!poll) { toast('Il faut une question et au moins 2 choix'); return; }
+  $('pollModal').hidden = true;
+  sendMessage(`📊 ${poll.q}`, null, '', '', { poll });
+});
+
+// ---------- recherche ----------
+const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function openSearch() {
+  closeDrawers();
+  $('searchModal').hidden = false;
+  $('searchInput').value = '';
+  runSearch();
+  setTimeout(() => $('searchInput').focus(), 30);
+}
+function runSearch() {
+  const q = fold($('searchInput').value.trim());
+  const box = $('searchResults');
+  if (q.length < 2) { box.innerHTML = '<p class="search-hint">Tape au moins 2 lettres. La recherche porte sur toute la conversation, archive comprise.</p>'; return; }
+  const res = [];
+  for (const m of sortedMessages().reverse()) {
+    if (isDeleted(m) || m.status === 'failed') continue;
+    const t = m.poll ? `${m.poll.q} ${m.poll.o.join(' ')}` : textOf(m);
+    const name = who(m.pk, m).n;
+    const ft = fold(t);
+    if (!ft.includes(q) && !fold(name).includes(q)) continue;
+    res.push({ m, t, name });
+    if (res.length >= 80) break;
+  }
+  if (!res.length) { box.innerHTML = '<p class="search-hint">Aucun message trouvé.</p>'; return; }
+  const mark = (t) => {
+    const ft = fold(t), i = ft.indexOf(q);
+    if (i < 0) return esc(truncate(t, 120));
+    const a = Math.max(0, i - 40), b = Math.min(t.length, i + q.length + 70);
+    return (a ? '…' : '') + esc(t.slice(a, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length, b)) + (b < t.length ? '…' : '');
+  };
+  box.innerHTML = `<p class="search-hint">${res.length}${res.length >= 80 ? '+' : ''} résultat${res.length > 1 ? 's' : ''}</p>` + res.map(({ m, t, name }) => {
+    const u = who(m.pk, m);
+    return `<button type="button" class="search-item" data-goto="${m.id}">${avatarHtml({ ...u, pk: '' }, 'sm')}
+      <span class="si-body"><span class="si-head"><b style="color:${nameColor(u.c)}">${esc(name)}</b><time>${new Date(m.at * 1000).toLocaleDateString('fr-FR')} ${hm(m.at)}</time></span>
+      <span class="si-text">${t ? mark(t) : m.img || m.gif ? '📷 Image' : ''}</span></span></button>`;
+  }).join('');
+}
+$('searchBtn').addEventListener('click', openSearch);
+$('searchInput').addEventListener('input', () => { clearTimeout(runSearch.t); runSearch.t = setTimeout(runSearch, 150); });
+$('searchClose').addEventListener('click', () => { $('searchModal').hidden = true; });
+$('searchModal').addEventListener('click', (e) => {
+  if (e.target === $('searchModal')) { $('searchModal').hidden = true; return; }
+  const g = e.target.closest('[data-goto]');
+  if (g) { $('searchModal').hidden = true; jumpTo(g.dataset.goto); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { $('searchModal').hidden = true; $('galleryModal').hidden = true; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && $('gate').hidden) { e.preventDefault(); openSearch(); }
+});
+
+// ---------- médias (photos et GIF envoyés) ----------
+function openGallery() {
+  closeDrawers();
+  const items = sortedMessages().reverse().filter((m) => (m.img || m.gif) && !isDeleted(m) && m.status !== 'failed');
+  $('galleryCount').textContent = items.length ? `${items.length}` : '';
+  $('galleryGrid').innerHTML = items.length ? items.map((m) => {
+    const u = who(m.pk, m);
+    return `<button type="button" class="g-item" data-src="${esc(m.img ? mediaSrc(m.img) : m.gif)}" data-goto="${m.id}">
+      <img src="${esc(m.img ? mediaSrc(m.img) : m.gif)}" alt="" loading="lazy">
+      <span class="g-meta">${esc(u.n)} · ${new Date(m.at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span></button>`;
+  }).join('') : '<p class="search-hint">Aucune photo ni GIF pour l’instant.</p>';
+  $('galleryModal').hidden = false;
+}
+$('galleryBtn').addEventListener('click', openGallery);
+$('galleryClose').addEventListener('click', () => { $('galleryModal').hidden = true; });
+$('galleryModal').addEventListener('click', (e) => {
+  if (e.target === $('galleryModal')) { $('galleryModal').hidden = true; return; }
+  const g = e.target.closest('.g-item');
+  if (g) { $('lightboxImg').src = g.dataset.src; $('lightboxImg').classList.remove('pp'); $('lightbox').hidden = false; }
+});
 
 // ---------- mot de passe (redemandé à chaque ouverture / rechargement) ----------
 async function sha256(s) { return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))); }

@@ -12,11 +12,13 @@ const KIND_MSG = 4269;
 const KIND_REACT = 4270;
 const KIND_EDIT = 4271;
 const KIND_DELETE = 4273;
+const KIND_VOTE = 4274;
 const KIND_PROFILE = 34269;
 const MSG_FILE = 'archive/messages.jsonl';
 const REACT_FILE = 'archive/reactions.jsonl';
 const EDIT_FILE = 'archive/edits.jsonl';
 const DEL_FILE = 'archive/deletions.jsonl';
+const VOTE_FILE = 'archive/votes.jsonl';
 const PROFILE_FILE = 'archive/profiles.json';
 const TXT_FILE = 'chat.txt';
 
@@ -26,6 +28,7 @@ const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\
 const messages = new Map(readJsonl(MSG_FILE).map((m) => [m.id, m]));
 const reactions = new Map(readJsonl(REACT_FILE).map((r) => [`${r.msg}|${r.pk}|${r.x}`, r]));
 const edits = new Map(readJsonl(EDIT_FILE).map((x) => [x.msg, x]));
+const votes = new Map(readJsonl(VOTE_FILE).map((x) => [`${x.poll}|${x.pk}`, x]));
 const deletions = new Map(readJsonl(DEL_FILE).map((x) => [`${x.msg}|${x.pk}`, x]));
 let profiles = {};
 try { profiles = JSON.parse(fs.readFileSync(PROFILE_FILE, 'utf8')); } catch {}
@@ -45,7 +48,7 @@ function fetchRelay(url) {
     const timer = setTimeout(finish, 45000);
     const req = () => {
       batch = 0;
-      const f = { kinds: [KIND_MSG, KIND_REACT, KIND_EDIT, KIND_DELETE], '#t': [ROOM], since, limit: 500 };
+      const f = { kinds: [KIND_MSG, KIND_REACT, KIND_EDIT, KIND_DELETE, KIND_VOTE], '#t': [ROOM], since, limit: 500 };
       if (until) f.until = until;
       ws.send(JSON.stringify(['REQ', 'a' + pages, f]));
     };
@@ -96,6 +99,7 @@ for (const e of profileResults.flat()) {
   profiles[e.pubkey] = { n: String(d.n || '').slice(0, 24), c: String(d.c || '').slice(0, 7), e: String(d.e || '').slice(0, 16), img, a: d.a ? 1 : 0, at: e.created_at };
   if (typeof d.f === 'string' && /^[a-z]{1,12}$/.test(d.f)) profiles[e.pubkey].f = d.f;
   if (typeof d.fr === 'string' && /^[a-z]{1,12}$/.test(d.fr)) profiles[e.pubkey].fr = d.fr;
+  if (typeof d.st === 'string' && d.st.trim()) profiles[e.pubkey].st = d.st.trim().slice(0, 40);
 }
 let added = 0;
 for (const e of results.flat()) {
@@ -105,11 +109,15 @@ for (const e of results.flat()) {
   let d; try { d = JSON.parse(e.content); } catch { continue; }
   if (!d || typeof d !== 'object') continue;
   if (e.kind === KIND_MSG) {
-    const text = typeof d.m === 'string' ? d.m.slice(0, 500) : '';
+    const text = typeof d.m === 'string' ? d.m.slice(0, 2000) : '';
     const mm = typeof d.img === 'string' && d.img.match(/^data:image\/(webp|jpeg|png|gif);base64,([A-Za-z0-9+/=]+)$/);
     const gif = typeof d.gif === 'string' && /^https:\/\/(media\d*|i)\.giphy\.com\/[^\s"'<>]+$/.test(d.gif) ? d.gif : '';
     if (!text.trim() && !mm && !gif) continue;
     const m = { id: e.id, pk: e.pubkey, at: e.created_at, n: String(d.n || 'anonyme').slice(0, 24), m: text };
+    if (d.poll && typeof d.poll.q === 'string' && Array.isArray(d.poll.o)) {
+      const o = d.poll.o.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 60)).slice(0, 6);
+      if (o.length >= 2) m.poll = { q: d.poll.q.trim().slice(0, 140), o };
+    }
     if (mm) {
       // L'image devient un vrai fichier dans le dépôt : archive/media/<id>.<ext>
       const ext = mm[1] === 'jpeg' ? 'jpg' : mm[1];
@@ -147,7 +155,14 @@ for (const e of results.flat()) {
     if (!isId(msg) || typeof d.m !== 'string' || !d.m.trim()) continue;
     const prev = edits.get(msg);
     if (prev && prev.at >= e.created_at) continue;
-    edits.set(msg, { msg, pk: e.pubkey, m: d.m.slice(0, 500), at: e.created_at });
+    edits.set(msg, { msg, pk: e.pubkey, m: d.m.slice(0, 2000), at: e.created_at });
+    added++;
+  } else if (e.kind === KIND_VOTE) {
+    const poll = (e.tags.find((t) => t[0] === 'e') || [])[1];
+    if (!isId(poll) || !Number.isInteger(d.o) || d.o < -1 || d.o > 5) continue;
+    const key = `${poll}|${e.pubkey}`;
+    if (votes.get(key)?.at >= e.created_at) continue;
+    votes.set(key, { poll, pk: e.pubkey, o: d.o, at: e.created_at });
     added++;
   } else if (e.kind === KIND_DELETE) {
     const msg = (e.tags.find((t) => t[0] === 'e') || [])[1];
@@ -186,7 +201,11 @@ const oneLine = (s) => String(s).replace(/\s*\n\s*/g, ' ⏎ ');
 const txt = sortedMsgs.map((m) => {
   const parts = [];
   if (m.del) parts.push('(message supprimé)');
-  if (textOf(m)) parts.push(oneLine(textOf(m)) + (isEdited(m) ? ' (modifié)' : ''));
+  if (m.poll) {
+    const n = m.poll.o.map(() => 0);
+    for (const v of votes.values()) if (v.poll === m.id && v.o >= 0 && v.o < n.length) n[v.o]++;
+    parts.push(`Sondage : ${oneLine(m.poll.q)} [${m.poll.o.map((o, i) => `${oneLine(o)} : ${n[i]}`).join(' · ')}]`);
+  } else if (textOf(m)) parts.push(oneLine(textOf(m)) + (isEdited(m) ? ' (modifié)' : ''));
   if (m.img || m.gif) parts.push(`Media(${stamp(m.at).replace(' ', '_')})`);
   let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${parts.join(' ')}`;
   if (m.r) {
@@ -202,6 +221,8 @@ fs.writeFileSync(REACT_FILE, sortedReacts.map((r) => JSON.stringify(r)).join('\n
 fs.writeFileSync(TXT_FILE, txt);
 const sortedEdits = [...edits.values()].sort((a, b) => a.at - b.at);
 fs.writeFileSync(EDIT_FILE, sortedEdits.map((x) => JSON.stringify(x)).join('\n') + (sortedEdits.length ? '\n' : ''));
+const sortedVotes = [...votes.values()].sort((a, b) => a.at - b.at);
+fs.writeFileSync(VOTE_FILE, sortedVotes.map((x) => JSON.stringify(x)).join('\n') + (sortedVotes.length ? '\n' : ''));
 const sortedDels = [...deletions.values()].sort((a, b) => a.at - b.at);
 fs.writeFileSync(DEL_FILE, sortedDels.map((x) => JSON.stringify(x)).join('\n') + (sortedDels.length ? '\n' : ''));
 fs.writeFileSync(PROFILE_FILE, JSON.stringify(profiles, null, 1) + '\n');

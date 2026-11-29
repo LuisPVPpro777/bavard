@@ -15,8 +15,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Caveat:wght@400;700&family=Special+Elite&family=VT323&family=MedievalSharp&family=Playfair+Display:wght@400;700&family=Comic+Neue:wght@400;700&family=Orbitron:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Creepster&family=JetBrains+Mono:wght@400;700&family=Lobster&family=Bangers&family=Press+Start+2P&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Bebas+Neue&family=Rubik+Glitch&family=Cinzel:wght@400;700&family=Rye&family=Fredoka:wght@400;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=20">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
+  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="icon" id="favicon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
   <div class="layout">
@@ -30,10 +30,13 @@
           <p><span class="dot" id="statusDot"></span><span id="statusText">Connexion…</span></p>
         </div>
         <div class="head-actions">
+          <button type="button" class="head-btn icon" id="searchBtn" data-label="Rechercher" title="Rechercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button>
+          <button type="button" class="head-btn icon" id="galleryBtn" data-label="Médias" title="Photos et GIF envoyés"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
           <button type="button" class="head-btn icon" id="settingsBtn" data-label="Mon profil" title="Mon profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
           <button type="button" class="head-btn icon" id="themeBtn" data-label="Thème clair / sombre" title="Changer de thème"><svg viewBox="0 0 24 24" id="themeIcon"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
           <button type="button" class="head-btn icon" id="statsBtn" data-label="Statistiques" title="Statistiques"><svg viewBox="0 0 24 24"><path d="M6 20V10M12 20V4M18 20v-6"/></svg></button>
           <button type="button" class="head-btn icon" id="bellBtn" data-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" id="bellIcon"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/><path d="M2 2l20 20" class="bell-off"/></svg></button>
+          <button type="button" class="head-btn icon" id="soundBtn" data-label="Son des messages" title="Son des messages"><svg viewBox="0 0 24 24" id="soundIcon"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" class="snd-on"/><path d="m22 9-6 6M16 9l6 6" class="snd-off"/></svg></button>
           <button type="button" class="head-btn icon" id="exportBtn" data-label="Exporter la discussion" title="Exporter la discussion (.zip)" hidden><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg></button>
           <button class="head-btn" id="copyBtn" data-label="Copier le lien" type="button"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span class="hide-sm">Copier le lien</span></button>
         </div>
@@ -44,7 +47,7 @@
       <div class="messages" id="messages" aria-live="polite">
         <div class="empty"><div class="empty-emoji">👋</div><p>Chargement des messages…</p></div>
       </div>
-      <button class="jump" id="jumpBtn" type="button" hidden>↓ Nouveaux messages</button>
+      <button class="jump" id="jumpBtn" type="button" hidden>↓ Revenir en bas</button>
 
       <div class="bottom">
         <div class="typing" id="typing"></div>
@@ -54,15 +57,15 @@
         </div>
         <div class="suggest" id="suggest" hidden></div>
         <div class="attachbar" id="attachBar" hidden>
-          <img id="attachImg" alt="">
+          <div class="attach-list" id="attachList"></div>
           <span id="attachInfo">Image</span>
-          <button type="button" id="attachCancel" aria-label="Retirer l'image">✕</button>
+          <button type="button" id="attachCancel" aria-label="Retirer les images">✕</button>
         </div>
         <form class="composer" id="composer" autocomplete="off">
           <button type="button" class="icon-btn" id="emojiBtn" title="Emojis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01" stroke-width="3"/></svg></button>
-          <input id="input" maxlength="500" placeholder="Écris ton message…  ( / pour les commandes)" enterkeyhint="send">
+          <textarea id="input" rows="1" maxlength="2000" placeholder="Écris ton message…  ( / pour les commandes)" enterkeyhint="send"></textarea>
           <button type="button" class="icon-btn gif-btn" id="gifBtn" title="GIF">GIF</button>
-          <label class="icon-btn" id="imgBtn" title="Envoyer une image"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><input type="file" id="imgInput" accept="image/*" hidden></label>
+          <label class="icon-btn" id="imgBtn" title="Envoyer une image"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><input type="file" id="imgInput" accept="image/*" multiple hidden></label>
           <button type="submit" class="send" aria-label="Envoyer"><svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6V10l12.6 2-12.6 2z" fill="currentColor" stroke="none"/></svg></button>
         </form>
       </div>
@@ -98,6 +101,9 @@
       <h2 id="joinTitle">Bienvenue sur Bavard</h2>
       <p>Ton profil reste enregistré sur cet appareil.</p>
       <input id="nickInput" maxlength="24" placeholder="Ton pseudo" required>
+      <div class="picker-label">Statut</div>
+      <input id="statusInput" maxlength="40" placeholder="Ex. 🎮 En jeu (facultatif)">
+      <div class="status-chips" id="statusChips"></div>
       <div class="picker-label">Couleur</div>
       <div class="swatches" id="colorPicker"></div>
       <div class="picker-label">Emoji (si pas de photo)</div>
@@ -167,6 +173,41 @@
     </form>
   </div>
 
+  <!-- Recherche -->
+  <div class="modal top" id="searchModal" hidden>
+    <div class="card search-card">
+      <div class="search-row">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="searchInput" placeholder="Rechercher dans la conversation…" autocomplete="off" enterkeyhint="search">
+        <button type="button" class="search-x" id="searchClose" aria-label="Fermer">✕</button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <!-- Médias -->
+  <div class="modal" id="galleryModal" hidden>
+    <div class="card gallery-card">
+      <div class="gallery-head"><h2>Médias</h2><span id="galleryCount"></span><button type="button" class="search-x" id="galleryClose" aria-label="Fermer">✕</button></div>
+      <div class="gallery-grid" id="galleryGrid"></div>
+    </div>
+  </div>
+
+  <!-- Sondage -->
+  <div class="modal" id="pollModal" hidden>
+    <form class="card poll-form" id="pollForm">
+      <div class="card-emoji">📊</div>
+      <h2>Créer un sondage</h2>
+      <input id="pollQ" maxlength="140" placeholder="Ta question" required>
+      <div class="poll-opts" id="pollOpts"></div>
+      <button type="button" class="link-btn" id="pollAdd">+ Ajouter un choix</button>
+      <div class="gift-actions">
+        <button type="button" class="ghost-btn" id="pollCancel">Annuler</button>
+        <button type="submit" class="primary">Envoyer 📊</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Statistiques -->
   <div class="modal" id="statsModal" hidden>
     <div class="card">
@@ -189,6 +230,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=21"></script>
+  <script type="module" src="app.js?v=22"></script>
 </body>
 </html>
