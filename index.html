@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Caveat:wght@400;700&family=Special+Elite&family=VT323&family=MedievalSharp&family=Playfair+Display:wght@400;700&family=Comic+Neue:wght@400;700&family=Orbitron:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Creepster&family=JetBrains+Mono:wght@400;700&family=Lobster&family=Bangers&family=Press+Start+2P&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Bebas+Neue&family=Rubik+Glitch&family=Cinzel:wght@400;700&family=Rye&family=Fredoka:wght@400;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="stylesheet" href="style.css?v=22">
   <link rel="icon" id="favicon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -30,6 +30,7 @@
           <p><span class="dot" id="statusDot"></span><span id="statusText">Connexion…</span></p>
         </div>
         <div class="head-actions">
+          <button type="button" class="head-btn icon" id="callBtn" data-label="Appel vocal" title="Appel vocal"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></button>
           <button type="button" class="head-btn icon" id="searchBtn" data-label="Rechercher" title="Rechercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button>
           <button type="button" class="head-btn icon" id="galleryBtn" data-label="Médias" title="Photos et GIF envoyés"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
           <button type="button" class="head-btn icon" id="settingsBtn" data-label="Mon profil" title="Mon profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -66,6 +67,14 @@
           <textarea id="input" rows="1" maxlength="2000" placeholder="Écris ton message…  ( / pour les commandes)" enterkeyhint="send"></textarea>
           <button type="button" class="icon-btn gif-btn" id="gifBtn" title="GIF">GIF</button>
           <label class="icon-btn" id="imgBtn" title="Envoyer une image"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><input type="file" id="imgInput" accept="image/*" multiple hidden></label>
+          <div class="recbar" id="recBar" hidden>
+            <button type="button" class="rec-cancel" id="recCancel" aria-label="Annuler le vocal"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+            <span class="rec-dot"></span><span class="rec-time" id="recTime">0:00</span>
+            <div class="rec-wave" id="recWave"></div>
+            <span class="rec-hint" id="recHint">‹ Glisse pour annuler · ↑ pour bloquer</span>
+            <button type="button" class="send rec-send" id="recSend" aria-label="Envoyer le vocal"><svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6V10l12.6 2-12.6 2z" fill="currentColor" stroke="none"/></svg></button>
+          </div>
+          <button type="button" class="mic" id="micBtn" aria-label="Message vocal" title="Maintiens pour enregistrer un vocal (ou clique)"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
           <button type="submit" class="send" aria-label="Envoyer"><svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6V10l12.6 2-12.6 2z" fill="currentColor" stroke="none"/></svg></button>
         </form>
       </div>
@@ -173,6 +182,30 @@
     </form>
   </div>
 
+  <!-- Appel vocal -->
+  <div class="call-screen" id="callScreen" hidden>
+    <div class="call-bg" id="callBg"></div>
+    <button type="button" class="call-min" id="callMin">⌄ Réduire</button>
+    <div class="call-center">
+      <div class="call-avatar" id="callAvatar"></div>
+      <h2 id="callName"></h2>
+      <p id="callState"></p>
+    </div>
+    <div class="call-actions" id="callActions"></div>
+  </div>
+  <button type="button" class="call-bar" id="callBar" hidden><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg><span id="callBarText"></span><span class="call-bar-hang" id="callBarHang">Raccrocher</span></button>
+  <audio id="callAudio" autoplay playsinline></audio>
+
+  <!-- Qui appeler ? -->
+  <div class="modal" id="callPick" hidden>
+    <div class="card">
+      <div class="card-emoji">📞</div>
+      <h2>Appeler qui ?</h2>
+      <div class="call-pick-list" id="callPickList"></div>
+      <button type="button" class="ghost-btn" id="callPickClose">Annuler</button>
+    </div>
+  </div>
+
   <!-- Recherche -->
   <div class="modal top" id="searchModal" hidden>
     <div class="card search-card">
@@ -230,6 +263,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=23"></script>
 </body>
 </html>

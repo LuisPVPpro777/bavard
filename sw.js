@@ -14,8 +14,11 @@ self.addEventListener('push', (event) => {
       // Grande icône (couleur) + badge Android (blanc sur transparent, sinon Android l'ignore)
       icon: new URL('icon-192.png', self.registration.scope).href,
       badge: new URL('badge-96.png', self.registration.scope).href,
-      tag: 'bavard',
+      tag: data.call ? 'bavard-call' : 'bavard',
       renotify: true,
+      // Appel : reste affichée et vibre comme une sonnerie
+      requireInteraction: !!data.call,
+      vibrate: data.call ? [400, 200, 400, 200, 400, 200, 400] : undefined,
       data: { url: data.url || self.registration.scope },
     });
   })());

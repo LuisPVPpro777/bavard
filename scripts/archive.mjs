@@ -112,11 +112,21 @@ for (const e of results.flat()) {
     const text = typeof d.m === 'string' ? d.m.slice(0, 2000) : '';
     const mm = typeof d.img === 'string' && d.img.match(/^data:image\/(webp|jpeg|png|gif);base64,([A-Za-z0-9+/=]+)$/);
     const gif = typeof d.gif === 'string' && /^https:\/\/(media\d*|i)\.giphy\.com\/[^\s"'<>]+$/.test(d.gif) ? d.gif : '';
-    if (!text.trim() && !mm && !gif) continue;
+    const am = typeof d.aud === 'string' && d.aud.match(/^data:audio\/(webm|ogg|mp4|mpeg)(?:;codecs=[\w.]+)?;base64,([A-Za-z0-9+/=]+)$/);
+    if (!text.trim() && !mm && !gif && !am) continue;
     const m = { id: e.id, pk: e.pubkey, at: e.created_at, n: String(d.n || 'anonyme').slice(0, 24), m: text };
     if (d.poll && typeof d.poll.q === 'string' && Array.isArray(d.poll.o)) {
       const o = d.poll.o.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 60)).slice(0, 6);
       if (o.length >= 2) m.poll = { q: d.poll.q.trim().slice(0, 140), o };
+    }
+    if (am) {
+      // Le vocal devient un vrai fichier dans le dépôt : archive/media/<id>.<ext>
+      const ext = { webm: 'webm', ogg: 'ogg', mp4: 'm4a', mpeg: 'mp3' }[am[1]];
+      fs.mkdirSync('archive/media', { recursive: true });
+      fs.writeFileSync(`archive/media/${e.id}.${ext}`, Buffer.from(am[2], 'base64'));
+      m.aud = `media/${e.id}.${ext}`;
+      m.dur = Math.max(0, Math.min(600, Math.round(+d.dur || 0)));
+      if (typeof d.wf === 'string' && /^[0-9]{1,64}$/.test(d.wf)) m.wf = d.wf;
     }
     if (mm) {
       // L'image devient un vrai fichier dans le dépôt : archive/media/<id>.<ext>
@@ -177,6 +187,7 @@ for (const x of deletions.values()) {
   const m = messages.get(x.msg);
   if (!m || m.del || !(x.pk === m.pk || profiles[x.pk]?.a)) continue;
   if (m.img && /^media\/[0-9a-f]{64}\.(webp|jpg|png|gif)$/.test(m.img)) { try { fs.unlinkSync('archive/' + m.img); } catch {} }
+  if (m.aud && /^media\/[0-9a-f]{64}\.(webm|ogg|m4a|mp3)$/.test(m.aud)) { try { fs.unlinkSync('archive/' + m.aud); } catch {} }
   messages.set(m.id, { id: m.id, pk: m.pk, at: m.at, n: m.n, del: 1, ...(m.r ? { r: m.r } : {}) });
   edits.delete(m.id);
   for (const o of messages.values()) if (o.r === m.id) o.rq = '';
@@ -206,6 +217,7 @@ const txt = sortedMsgs.map((m) => {
     for (const v of votes.values()) if (v.poll === m.id && v.o >= 0 && v.o < n.length) n[v.o]++;
     parts.push(`Sondage : ${oneLine(m.poll.q)} [${m.poll.o.map((o, i) => `${oneLine(o)} : ${n[i]}`).join(' · ')}]`);
   } else if (textOf(m)) parts.push(oneLine(textOf(m)) + (isEdited(m) ? ' (modifié)' : ''));
+  if (m.aud) parts.push(`Vocal(${stamp(m.at).replace(' ', '_')}, ${Math.floor((m.dur || 0) / 60)}:${String((m.dur || 0) % 60).padStart(2, '0')})`);
   if (m.img || m.gif) parts.push(`Media(${stamp(m.at).replace(' ', '_')})`);
   let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${parts.join(' ')}`;
   if (m.r) {

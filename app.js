@@ -1,7 +1,7 @@
 // Bavard — un seul chat, 100 % statique (GitHub Pages).
 // Temps réel : relais publics Nostr. Archive permanente : le bot GitHub Actions
 // (scripts/archive.mjs) copie tout dans le dépôt (chat.txt + archive/*).
-import { SimplePool, generateSecretKey, getPublicKey, finalizeEvent } from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.7.2/+esm';
+import { SimplePool, generateSecretKey, getPublicKey, finalizeEvent, nip44 } from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.7.2/+esm';
 import { fxKey, playFx } from './effects.js?v=4';
 
 const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
@@ -13,6 +13,7 @@ const KIND_EDIT = 4271;       // modification d'un message
 const KIND_ACTION = 4272;     // action (bisou…)
 const KIND_DELETE = 4273;     // suppression d'un message
 const KIND_VOTE = 4274;       // vote à un sondage
+const KIND_SIGNAL = 24271;    // signalisation d'appel (éphémère, chiffrée)
 const MAX_LEN = 2000;         // longueur max d'un message
 const KIND_PROFILE = 34269;   // profil (remplaçable : nom, couleur, emoji, photo)
 const KIND_PRESENCE = 24269;  // présence / "écrit…" (éphémère)
@@ -61,6 +62,12 @@ const ICON = {
   copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
   ban: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="currentColor" stroke="none"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>',
+  micOff: '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M3 3l18 18"/></svg>',
+  phone: '<svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
+  hang: '<svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" transform="rotate(135 12 12)"/></svg>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 };
 
@@ -86,6 +93,8 @@ const validColor = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 const cleanEmoji = (e) => (typeof e === 'string' && e.length <= 16 && !/[\s<>"']/.test(e) ? e : '');
 const validImg = (s) => typeof s === 'string' && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 150000;
 const validMedia = (s) => typeof s === 'string' && (/^data:image\/(webp|jpeg|png|gif);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 400000 || /^media\/[0-9a-f]{64}\.(webp|jpg|png|gif)$/.test(s));
+// Message vocal : enregistrement envoyé tel quel, ou fichier de l'archive
+const validAud = (s) => typeof s === 'string' && (/^data:audio\/(webm|ogg|mp4|mpeg)(;codecs=[\w.]+)?;base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 200000 || /^media\/[0-9a-f]{64}\.(webm|ogg|m4a|mp3)$/.test(s));
 const mediaSrc = (s) => (s.startsWith('data:') ? s : `https://raw.githubusercontent.com/${REPO}/main/archive/${s}`);
 const validGif = (s) => typeof s === 'string' && s.length < 500 && /^https:\/\/(media\d*|i)\.giphy\.com\/[^\s\"'<>]+$/.test(s);
 const isId = (id) => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id);
@@ -186,6 +195,7 @@ function isDeleted(m) {
   for (const p of s) if (p === m.pk || who(p).a) return true;
   return false;
 }
+const preview = (m) => textOf(m) || (m.aud ? '🎤 Message vocal' : m.gif && !m.img ? 'GIF' : m.img ? '📷 Image' : '');
 function textOf(m) {
   const ed = edits.get(m.id);
   return ed && ed.pk === m.pk ? ed.m : m.m;
@@ -206,12 +216,13 @@ function addMessage(o, status = '') {
   const img = validMedia(o.img) ? o.img : '';
   const gif = validGif(o.gif) ? o.gif : '';
   const poll = cleanPoll(o.poll);
-  if (!isId(o.id) || typeof (o.m ?? '') !== 'string' || (!String(o.m ?? '').trim() && !img && !gif && !o.del && !poll)) return false;
+  const aud = validAud(o.aud) ? o.aud : '';
+  if (!isId(o.id) || typeof (o.m ?? '') !== 'string' || (!String(o.m ?? '').trim() && !img && !gif && !o.del && !poll && !aud)) return false;
   if (o.del) addDelete(o.id, o.pk);
   const known = messages.get(o.id);
   if (known) { if (known.status && !status) { known.status = ''; queueRender(); } return false; }
   messages.set(o.id, {
-    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: String(o.m ?? '').slice(0, MAX_LEN), img, gif, poll, c: validColor(o.c) ? o.c : '',
+    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: String(o.m ?? '').slice(0, MAX_LEN), img, gif, poll, aud, dur: aud ? Math.max(0, Math.min(600, +o.dur || 0)) : 0, wf: typeof o.wf === 'string' && /^[0-9]{1,64}$/.test(o.wf) ? o.wf : '', c: validColor(o.c) ? o.c : '',
     e: cleanEmoji(o.e), a: !!o.a, f: validFont(o.f), fr: validFrame(o.fr), r: isId(o.r) ? o.r : '', rq: typeof o.rq === 'string' ? o.rq.slice(0, 140) : '',
     at: Math.min(o.at, now() + 60), status, seq: ++msgSeq,
   });
@@ -286,7 +297,7 @@ function msgHtml(m, first, reacts) {
     const q = messages.get(m.r);
     const qu = q ? who(q.pk, q) : null;
     ref = `<button class="ref" data-jump="${m.r}"><span class="ref-curve"></span>${qu ? avatarHtml(qu, 'xs') : ''}
-      <b style="color:${qu ? nameColor(qu.c) : 'inherit'}">${esc(qu ? '@' + qu.n : '↩')}</b><span${q && isDeleted(q) ? ' class="gone"' : ''}>${esc(truncate(q ? (isDeleted(q) ? 'Message supprimé' : textOf(q) || (q.gif && !q.img ? 'GIF' : '📷 Image')) : m.rq || 'message', 110))}</span></button>`;
+      <b style="color:${qu ? nameColor(qu.c) : 'inherit'}">${esc(qu ? '@' + qu.n : '↩')}</b><span${q && isDeleted(q) ? ' class="gone"' : ''}>${esc(truncate(q ? (isDeleted(q) ? 'Message supprimé' : preview(q)) : m.rq || 'message', 110))}</span></button>`;
   }
   let chips = '';
   const rs = reacts.get(m.id);
@@ -298,7 +309,7 @@ function msgHtml(m, first, reacts) {
   }
   const mine = m.pk === pk;
   const big = text && onlyEmoji(text) ? ' big-emoji' : '';
-  const fk = !gone && !m.img && !m.gif && !m.poll ? fxKey(text) : null;
+  const fk = !gone && !m.img && !m.gif && !m.poll && !m.aud ? fxKey(text) : null;
   const msrc = gone ? '' : m.img ? mediaSrc(m.img) : m.gif;
   const font = u.f ? ` f-${u.f}` : '';
   const media = msrc ? `<img class="media${m.gif && !m.img ? ' gif' : ''} ${m.status}" src="${esc(msrc)}" alt="${m.gif ? 'GIF' : 'Image'}" loading="lazy" data-full>` : '';
@@ -310,7 +321,7 @@ function msgHtml(m, first, reacts) {
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
       <div class="content">
         ${first ? `<div class="head"><b class="name" data-pk="${m.pk}" style="color:${nameColor(u.c)}">${esc(u.n)}</b>${crown(u)}<time title="${dayFmt.format(m.at * 1000)}">${hm(m.at)}</time></div>` : ''}
-        ${body}${media}${m.status === 'failed' ? `<div class="retry-row">Pas envoyé · <button type="button" data-act="retry">↻ Réessayer</button> · <button type="button" data-act="discard">Effacer</button></div>` : ''}
+        ${body}${media}${m.aud && !gone ? voiceHtml(m) : ''}${m.status === 'failed' ? `<div class="retry-row">Pas envoyé · <button type="button" data-act="retry">↻ Réessayer</button> · <button type="button" data-act="discard">Effacer</button></div>` : ''}
         ${chips}
       </div>
     </div>
@@ -352,6 +363,11 @@ function render(keepFromBottom = null) {
       const mine = it.s.pk === pk || it.s.to === pk;
       const unopened = it.s.to === pk && !openedGifts.has(it.s.id.slice(3));
       html += `<div class="sys gift"><span>${esc(it.s.gift?.emoji || '🎁')} <b style="color:${nameColor(a.c)}">${esc(a.n)}</b> a envoyé un cadeau à <b style="color:${nameColor(b.c)}">${esc(b.n)}</b>${mine ? `<button type="button" class="sys-btn" data-gift="${it.s.id.slice(3)}">${unopened ? 'Ouvrir' : 'Voir'}</button>` : ''}</span><time>${hm(it.at)}</time></div>`;
+      prev = null;
+      continue;
+    }
+    if (it.t === 's' && it.s.kind === 'call') {
+      html += callLogHtml(it);
       prev = null;
       continue;
     }
@@ -437,6 +453,7 @@ function updateFavicon() {
 // ---------- réseau ----------
 const tagValue = (e, name) => (e.tags.find((t) => t[0] === name) || [])[1];
 function onEvent(e) {
+  if (e.kind === KIND_SIGNAL) { onSignalEvent(e); return; }
   const d = parseJson(e.content);
   if (!d) return;
   switch (e.kind) {
@@ -505,15 +522,16 @@ async function sendMessage(text, reply, img = '', gif = '', extra = {}) {
   if (gif) payload.gif = gif;
   if (extra.poll) payload.poll = extra.poll;
   const tags = [];
-  if (reply) { payload.r = reply.id; payload.rq = truncate(textOf(reply) || (reply.gif && !reply.img ? 'GIF' : '📷 Image'), 140); tags.push(['e', reply.id]); }
+  if (extra.aud) { payload.aud = extra.aud; payload.dur = extra.dur; payload.wf = extra.wf; }
+  if (reply) { payload.r = reply.id; payload.rq = truncate(preview(reply), 140); tags.push(['e', reply.id]); }
   const evt = sign(KIND_MSG, payload, tags, now() + (extra.offset || 0));
   outbox.set(evt.id, evt);
   readMark = 0; noteSeen();
   addMessage({ id: evt.id, pk, ...payload, at: evt.created_at }, 'pending');
-  if (!img && !gif && !extra.poll) { const k = fxKey(text); if (k) fxFor(evt.id, k); }
+  if (!img && !gif && !extra.poll && !extra.aud) { const k = fxKey(text); if (k) fxFor(evt.id, k); }
   render(0);
   const m = messages.get(evt.id);
-  await deliver(evt, !!img);
+  await deliver(evt, !!(img || extra.aud));
 }
 // Envoie (ou renvoie) un message déjà signé
 async function deliver(evt, isImg) {
@@ -523,7 +541,7 @@ async function deliver(evt, isImg) {
   // Délai max : sans réponse des relais, le message passe en « Pas envoyé » (bouton Réessayer)
   const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('délai dépassé')), 8000));
   try { await Promise.race([publish(evt), timeout]); m.status = ''; outbox.delete(evt.id); notifyOthers(evt); }
-  catch { m.status = 'failed'; if (isImg) toast('Image refusée par les relais (trop lourde ?)'); }
+  catch { m.status = 'failed'; if (isImg) toast('Fichier refusé par les relais (trop lourd ?)'); }
   queueRender();
 }
 function sendVote(pollId, o) {
@@ -572,6 +590,7 @@ function connect() {
     { kinds: [KIND_REACT, KIND_EDIT, KIND_ACTION, KIND_DELETE, KIND_VOTE], '#t': [ROOM], limit: 3000 },
     { kinds: [KIND_PROFILE], '#t': [ROOM] },
     { kinds: [KIND_PRESENCE], '#t': [ROOM], since: now() - ONLINE_TTL },
+    { kinds: [KIND_SIGNAL], '#p': [pk], since: now() - 10 },
   ], {
     onevent: onEvent,
     oneose() { loaded = true; queueRender(); updateStatus(); setTimeout(scrollToNewLine, 400); },
@@ -631,10 +650,10 @@ function setMode(m) {
   mode = m;
   const bar = $('replyBar');
   bar.hidden = !m;
-  if (!m) { if ($('input').dataset.editing) { $('input').value = ''; delete $('input').dataset.editing; autosize(); } return; }
+  if (!m) { if ($('input').dataset.editing) { $('input').value = ''; delete $('input').dataset.editing; autosize(); } updateComposerState(); return; }
   if (m.type === 'reply') {
     const u = who(m.msg.pk, m.msg);
-    $('replyBarText').innerHTML = `Répondre à <b style="color:${nameColor(u.c)}">@${esc(u.n)}</b> — ${esc(truncate(textOf(m.msg), 90))}`;
+    $('replyBarText').innerHTML = `Répondre à <b style="color:${nameColor(u.c)}">@${esc(u.n)}</b> — ${esc(truncate(preview(m.msg), 90))}`;
   } else {
     $('replyBarText').innerHTML = '✏️ <b>Modification du message</b> — Échap pour annuler';
     $('input').value = textOf(m.msg);
@@ -642,6 +661,7 @@ function setMode(m) {
     autosize();
   }
   $('input').focus();
+  updateComposerState();
 }
 $('replyCancel').addEventListener('click', () => setMode(null));
 
@@ -666,6 +686,11 @@ list.addEventListener('click', (e) => {
   if (act === 'reply') { setMode({ type: 'reply', msg: messages.get(id) }); return; }
   if (act === 'edit') { setMode({ type: 'edit', msg: messages.get(id) }); return; }
   if (act === 'react') { openPicker(e.target.closest('[data-act]'), { type: 'react', id }); return; }
+  if (act === 'vplay') { toggleVoice(id); return; }
+  if (act === 'vspeed') { cycleSpeed(); return; }
+  if (act === 'vseek') { seekVoice(id, e); return; }
+  const cb = e.target.closest('[data-call]');
+  if (cb) { startCall(cb.dataset.call); return; }
   if (act === 'retry') { const evt = outbox.get(id); if (evt) deliver(evt, !!messages.get(id)?.img); return; }
   if (act === 'discard') { messages.delete(id); outbox.delete(id); queueRender(); return; }
   const opt = e.target.closest('[data-vote]');
@@ -877,8 +902,10 @@ function autosize() {
   t.style.overflowY = t.scrollHeight > 150 ? 'auto' : 'hidden';
 }
 let draftTimer = 0;
-$('input').addEventListener('input', () => {
+$('input').addEventListener('input', (e) => {
+  liveEmoticon(e);
   autosize();
+  updateComposerState();
   if (mode?.type !== 'edit' && Date.now() - lastTyping > 3000 && $('input').value.trim()) { lastTyping = Date.now(); sendPresence(true); }
   // Brouillon gardé sur l'appareil
   clearTimeout(draftTimer);
@@ -900,12 +927,13 @@ $('input').addEventListener('keydown', (e) => {
 });
 $('composer').addEventListener('submit', (e) => {
   e.preventDefault();
-  const text = $('input').value.trim();
+  const text = convertEmoticons($('input').value).trim();
   if (!text && !(attachments.length && mode?.type !== 'edit')) return;
   if (!profile.nick) { openProfile(); return; }
   $('input').value = '';
   autosize();
   store.set('bavard.draft', '');
+  setTimeout(updateComposerState);
   lastTyping = 0;
   $('suggest').hidden = true;
   if (mode?.type !== 'edit' && !attachments.length && text.startsWith('/') && runCommand(text)) { setMode(null); return; }
@@ -927,6 +955,7 @@ const MAX_IMAGES = 10;
 let attachments = [];
 function renderAttachments() {
   $('attachBar').hidden = !attachments.length;
+  updateComposerState();
   $('attachList').innerHTML = attachments.map((u, i) => `<span class="att"><img src="${u}" alt=""><button type="button" data-rm="${i}" aria-label="Retirer">✕</button></span>`).join('');
   const kb = Math.round(attachments.reduce((t, u) => t + u.length * .75, 0) / 1024);
   $('attachInfo').textContent = attachments.length === 1 ? `1 image · ${kb} Ko` : `${attachments.length} images · ${kb} Ko`;
@@ -1019,18 +1048,18 @@ async function exportZip() {
       const text = gone ? '' : textOf(m);
       if (gone) parts.push('(message supprimé)');
       if (text) parts.push(oneLine(text) + (edits.get(m.id)?.pk === m.pk ? ' (modifié)' : ''));
-      if ((m.img || m.gif) && !gone) {
+      if ((m.img || m.gif || m.aud) && !gone) {
         const base = stamp(m.at).replace(' ', '_');
         let name = base, i = 2;
         while (used.has(name)) name = `${base}_${i++}`;
         used.add(name);
         try {
-          const blob = await (await fetch(m.img ? mediaSrc(m.img) : m.gif)).blob();
-          const ext = (blob.type.split('/')[1] || 'webp').replace('jpeg', 'jpg');
+          const blob = await (await fetch(m.aud ? mediaSrc(m.aud) : m.img ? mediaSrc(m.img) : m.gif)).blob();
+          const ext = (blob.type.split(';')[0].split('/')[1] || 'webp').replace('jpeg', 'jpg').replace('mp4', m.aud ? 'm4a' : 'mp4');
           folder.file(`${name}.${ext}`, blob);
           nMedia++;
         } catch { missing++; }
-        parts.push(`Media(${name})`);
+        parts.push(`${m.aud ? `Vocal(${name}, ${fmtDur(m.dur)})` : `Media(${name})`}`);
       }
       let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${parts.join(' ')}`;
       if (m.r) {
@@ -1329,7 +1358,7 @@ const actionIds = new Set();
 function addAction(o) {
   if (actionIds.has(o.id)) return false;
   actionIds.add(o.id);
-  systems.push({ id: 'act' + o.id, at: o.at, pk: o.pk, kind: o.type, to: o.to, n: o.n, toN: o.toN, gift: o.gift });
+  systems.push({ id: 'act' + o.id, at: o.at, pk: o.pk, kind: o.type, to: o.to, n: o.n, toN: o.toN, gift: o.gift, call: o.call });
   queueRender();
   return true;
 }
@@ -1344,6 +1373,19 @@ function sendAction(type, target) {
 }
 function onAction(e, d) {
   if (!/^[0-9a-f]{64}$/.test(d.to || '')) return;
+  if ((d.type === 'call' || d.type === 'callend') && !/^[0-9a-f]{16}$/.test(d.call || '')) return;
+  if (d.type === 'call') {
+    addAction({ id: e.id, at: e.created_at, pk: e.pubkey, type: 'call', to: d.to, n: cleanNick(d.n), toN: cleanNick(d.toN), call: d.call });
+    if (d.to === pk && e.pubkey !== pk && now() - e.created_at < RING_SEC - 3) setTimeout(() => incomingCall(e.pubkey, d.call, e.created_at), loaded ? 0 : 1500);
+    return;
+  }
+  if (d.type === 'callend') {
+    callLogs.set(d.call, { st: String(d.st || ''), dur: Math.max(0, +d.dur || 0), pk: e.pubkey });
+    // L'appelant a raccroché avant qu'on décroche
+    if (call?.id === d.call && call.role === 'callee' && call.state === 'incoming') endCall('missed');
+    queueRender();
+    return;
+  }
   if (d.type === 'gift') {
     const gift = cleanGift(d);
     if (!gift.msg && !gift.img) return;
@@ -1735,7 +1777,7 @@ function openUser(p) {
       ${u.st ? `<p class="uc-custom">${esc(u.st)}</p>` : ''}
       <p class="uc-status"><i class="st${on ? ' on' : ''}"></i>${on ? 'En ligne' : 'Hors ligne'}${me ? ' · c’est toi' : ''}${u.a ? ' · Admin' : ''}</p>
       ${font || frame ? `<div class="uc-tags">${frame ? `<span>Contour : ${esc(frame.label)}</span>` : ''}${font ? `<span class="f-${font.id}">Police : ${esc(font.label)}</span>` : ''}</div>` : ''}
-      ${me ? '<button type="button" class="primary" data-uc="edit">Modifier mon profil</button>' : ''}
+      ${me ? '<button type="button" class="primary" data-uc="edit">Modifier mon profil</button>' : `<button type="button" class="primary call-btn" data-uc="call" data-peer="${p}">${ICON.phone} Appel vocal</button>`}
     </div>`;
   closeDrawers();
   closeMsgMenu();
@@ -1745,6 +1787,7 @@ $('userModal').addEventListener('click', (e) => {
   const act = e.target.closest('[data-uc]')?.dataset.uc;
   if (e.target === $('userModal') || act === 'close') { $('userModal').hidden = true; return; }
   if (act === 'edit') { $('userModal').hidden = true; openProfile(); return; }
+  if (act === 'call') { $('userModal').hidden = true; startCall(e.target.closest('[data-peer]').dataset.peer); return; }
   if (act === 'photo') {
     const img = $('userCard').querySelector('.uc-avatar img');
     if (img) { $('lightboxImg').src = img.src; $('lightboxImg').classList.add('pp'); $('lightbox').hidden = false; }
@@ -1817,6 +1860,484 @@ $('membersBtn').addEventListener('click', () => {
 });
 $('scrim').addEventListener('click', closeDrawers);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { unread = 0; updateTitle(); } });
+
+// ---------- émoticônes → emojis ( <3 :) :( ;) XD … ) ----------
+const EMOTICONS = {
+  '</3': '💔', ':)': '🙂', ':-)': '🙂', ':))': '😄', '(:': '🙂', ':(': '🙁', ':-(': '🙁', ":'(": '😢', ";(": '😢',
+  ';)': '😉', ';-)': '😉', ':D': '😃', ':-D': '😃', ':P': '😛', ':p': '😛', ':-P': '😛', ':-p': '😛', ';P': '😜', ';p': '😜',
+  ':O': '😮', ':o': '😮', ':-O': '😮', ':*': '😘', ':-*': '😘', '^^': '😊', '^_^': '😊', '-_-': '😑', ':|': '😐', ':/': '😕', ':-/': '😕',
+  'o_O': '😳', 'O_o': '😳', 'O_O': '😳', 'T_T': '😭', '>:(': '😠', ":')": '🥲', '<3<3': '💕', '8)': '😎', ':$': '😳', '>.<': '😣',
+};
+function emoticon(tok) {
+  if (/^<3+$/.test(tok)) return '❤️';
+  if (/^[xX][dD]+$/.test(tok)) return '😆';
+  return EMOTICONS[tok] || null;
+}
+// Remplace les émoticônes isolées (entourées d'espaces) dans tout un texte
+const convertEmoticons = (t) => t.replace(/(^|\s)(\S+)(?=\s|$)/g, (all, sp, tok) => { const e = emoticon(tok); return e ? sp + e : all; });
+// En direct : dès qu'on tape un espace ou un retour à la ligne après une émoticône
+function liveEmoticon(e) {
+  if (!e || !(e.inputType === 'insertText' && e.data === ' ') && e.inputType !== 'insertLineBreak') return;
+  const t = $('input'), caret = t.selectionStart;
+  const before = t.value.slice(0, caret - 1);
+  const m = before.match(/(^|\s)(\S+)$/);
+  if (!m) return;
+  const em = emoticon(m[2]);
+  if (!em) return;
+  const start = caret - 1 - m[2].length;
+  t.setRangeText(em, start, caret - 1, 'end');
+  const pos = start + em.length + 1;
+  t.setSelectionRange(pos, pos);
+}
+function updateComposerState() {
+  const has = $('input').value.trim() || attachments.length || mode?.type === 'edit';
+  $('composer').classList.toggle('empty', !has);
+}
+
+// ---------- messages vocaux ----------
+const AUD_MAX_SEC = 60;
+const AUD_MAX_LEN = 125000;   // au-delà, les relais refusent
+const fmtDur = (s) => { s = Math.max(0, Math.round(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const getMic = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+// Lecture
+const vp = { audio: new Audio(), id: null, speed: 1 };
+vp.audio.preload = 'auto';
+function voiceHtml(m) {
+  const wf = m.wf || '3454343565434354'.repeat(2);
+  const bars = wf.split('').map((d) => `<i style="height:${18 + +d * 9}%"></i>`).join('');
+  return `<div class="voice ${m.status}" data-voice="${m.id}">
+    <button type="button" class="v-play" data-act="vplay" aria-label="Lire le vocal">${vp.id === m.id && !vp.audio.paused ? ICON.pause : ICON.play}</button>
+    <div class="v-wave" data-act="vseek">${bars}</div>
+    <span class="v-time">${fmtDur(m.dur)}</span>
+    <button type="button" class="v-speed" data-act="vspeed">${vp.speed}×</button>
+  </div>`;
+}
+function updateVoiceUI() {
+  for (const el of list.querySelectorAll('.voice')) {
+    const id = el.dataset.voice, m = messages.get(id);
+    if (!m) continue;
+    const cur = vp.id === id;
+    const playing = cur && !vp.audio.paused;
+    const btn = el.querySelector('.v-play');
+    const want = playing ? 'pause' : 'play';
+    if (btn.dataset.s !== want) { btn.dataset.s = want; btn.innerHTML = ICON[want]; }
+    const p = cur && m.dur ? Math.min(1, vp.audio.currentTime / m.dur) : 0;
+    const bars = el.querySelectorAll('.v-wave i');
+    bars.forEach((b, i) => b.classList.toggle('on', (i + .5) / bars.length <= p));
+    el.querySelector('.v-time').textContent = cur && (playing || vp.audio.currentTime > 0) ? fmtDur(vp.audio.currentTime) : fmtDur(m.dur);
+    el.classList.toggle('playing', playing);
+    el.querySelector('.v-speed').textContent = `${vp.speed}×`;
+  }
+}
+let vpRaf = 0;
+const vpLoop = () => { updateVoiceUI(); if (!vp.audio.paused) vpRaf = requestAnimationFrame(vpLoop); };
+vp.audio.addEventListener('play', () => { cancelAnimationFrame(vpRaf); vpLoop(); });
+vp.audio.addEventListener('pause', updateVoiceUI);
+vp.audio.addEventListener('ended', () => { vp.audio.currentTime = 0; vp.id = null; updateVoiceUI(); });
+function toggleVoice(id) {
+  const m = messages.get(id);
+  if (!m?.aud) return;
+  if (vp.id === id) { if (vp.audio.paused) vp.audio.play().catch(() => {}); else vp.audio.pause(); return; }
+  vp.audio.pause();
+  vp.id = id;
+  vp.audio.src = mediaSrc(m.aud);
+  vp.audio.playbackRate = vp.speed;
+  vp.audio.play().catch(() => toast('Lecture du vocal impossible'));
+  updateVoiceUI();
+}
+function seekVoice(id, e) {
+  const m = messages.get(id), wave = e.target.closest('.v-wave');
+  if (!m?.aud || !wave || !m.dur) return;
+  const r = wave.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+  if (vp.id !== id) toggleVoice(id);
+  try { vp.audio.currentTime = f * m.dur; } catch {}
+  updateVoiceUI();
+}
+function cycleSpeed() {
+  vp.speed = vp.speed === 1 ? 1.5 : vp.speed === 1.5 ? 2 : 1;
+  vp.audio.playbackRate = vp.speed;
+  updateVoiceUI();
+}
+// Enregistrement : maintenir le micro (glisser à gauche = annuler, vers le haut = bloquer), ou un simple clic = mode mains libres
+const rec = { state: 'idle' };
+async function recStart() {
+  if (rec.state !== 'idle') return;
+  if (!profile.nick) { openProfile(); return; }
+  if (call) { toast('Impossible pendant un appel'); return; }
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast('Ce navigateur ne sait pas enregistrer de vocal'); return; }
+  rec.state = 'starting'; rec.cancelled = false; rec.wantLocked = false;
+  let stream;
+  try { stream = await getMic(); } catch { rec.state = 'idle'; toast('Micro refusé : autorise le micro pour ce site'); return; }
+  if (rec.cancelled) { stream.getTracks().forEach((t) => t.stop()); rec.state = 'idle'; return; }
+  const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+  let mr;
+  try { mr = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 12000 }); }
+  catch { mr = new MediaRecorder(stream); }
+  Object.assign(rec, { stream, mr, chunks: [], levels: [], t0: performance.now() });
+  mr.ondataavailable = (e) => { if (e.data.size) rec.chunks.push(e.data); };
+  mr.start(250);
+  unlockAudio();
+  try { rec.src = actx.createMediaStreamSource(stream); rec.an = actx.createAnalyser(); rec.an.fftSize = 512; rec.src.connect(rec.an); rec.buf = new Uint8Array(rec.an.fftSize); } catch { rec.an = null; }
+  rec.state = rec.wantLocked ? 'locked' : 'holding';
+  rec.tick = setInterval(recTick, 100);
+  showRec();
+  vibrate(15);
+}
+function recTick() {
+  const el = (performance.now() - rec.t0) / 1000;
+  $('recTime').textContent = fmtDur(el);
+  let lv = .15;
+  if (rec.an) {
+    rec.an.getByteTimeDomainData(rec.buf);
+    let sum = 0;
+    for (const v of rec.buf) sum += ((v - 128) / 128) ** 2;
+    lv = Math.min(1, Math.sqrt(sum / rec.buf.length) * 4);
+  }
+  rec.levels.push(lv);
+  const last = rec.levels.slice(-36);
+  $('recWave').innerHTML = last.map((v) => `<i style="height:${12 + v * 88}%"></i>`).join('');
+  if (el >= AUD_MAX_SEC) { toast('60 secondes maximum : vocal envoyé'); recStop(true); }
+}
+function showRec() {
+  $('composer').classList.add('recording');
+  $('composer').classList.toggle('rec-locked', rec.state === 'locked');
+  $('recBar').hidden = false;
+  $('recHint').textContent = rec.state === 'locked' ? '' : '‹ Glisse pour annuler · ↑ pour bloquer';
+}
+function hideRec() {
+  $('composer').classList.remove('recording', 'rec-locked');
+  $('recBar').hidden = true;
+  $('recWave').innerHTML = '';
+  $('recTime').textContent = '0:00';
+  $('recHint').style.transform = '';
+}
+function waveString(levels) {
+  const n = 32, out = [];
+  if (!levels.length) return '';
+  const max = Math.max(.05, ...levels);
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor((i / n) * levels.length), b = Math.max(a + 1, Math.floor(((i + 1) / n) * levels.length));
+    const v = Math.max(...levels.slice(a, b));
+    out.push(Math.round((v / max) * 9));
+  }
+  return out.join('');
+}
+function recStop(send) {
+  if (rec.state === 'starting') { rec.cancelled = true; return; }
+  if (rec.state === 'idle') return;
+  const { mr, stream, levels, t0 } = rec;
+  const dur = (performance.now() - t0) / 1000;
+  clearInterval(rec.tick);
+  try { rec.src?.disconnect(); } catch {}
+  rec.state = 'idle';
+  hideRec();
+  const reply = mode?.type === 'reply' ? mode.msg : null;
+  mr.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    if (!send) return;
+    if (dur < 1) { toast('Vocal trop court'); return; }
+    const blob = new Blob(rec.chunks, { type: (mr.mimeType || 'audio/webm').split(';')[0] === 'audio/mp4' ? 'audio/mp4' : (mr.mimeType || 'audio/webm') });
+    const url = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+    if (!validAud(url) || url.length > AUD_MAX_LEN) { toast('Vocal trop lourd pour être envoyé'); return; }
+    if (reply) setMode(null);
+    sendMessage('', reply, '', '', { aud: url, dur: Math.round(dur), wf: waveString(levels) });
+  };
+  try { if (mr.state !== 'inactive') mr.stop(); else mr.onstop(); } catch { stream.getTracks().forEach((t) => t.stop()); }
+}
+{
+  const mic = $('micBtn');
+  let px = 0, py = 0, pressAt = 0, holding = false;
+  mic.addEventListener('contextmenu', (e) => e.preventDefault());
+  mic.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    e.preventDefault();
+    try { mic.setPointerCapture(e.pointerId); } catch {}
+    px = e.clientX; py = e.clientY; pressAt = performance.now(); holding = true;
+    recStart();
+  });
+  mic.addEventListener('pointermove', (e) => {
+    if (!holding || rec.state !== 'holding') return;
+    const dx = Math.min(0, e.clientX - px), dy = e.clientY - py;
+    $('recHint').style.transform = `translateX(${dx * .6}px)`;
+    if (dx < -90) { holding = false; recStop(false); vibrate(20); toast('Vocal annulé'); }
+    else if (dy < -70) { holding = false; rec.state = 'locked'; showRec(); vibrate(10); }
+  });
+  const up = (cancelled) => {
+    if (!holding) return;
+    holding = false;
+    const quick = performance.now() - pressAt < 350;
+    if (rec.state === 'starting') { rec.wantLocked = true; return; }      // autorisation du micro en cours : mode mains libres
+    if (rec.state === 'holding') {
+      if (quick || cancelled) { rec.state = 'locked'; showRec(); }        // simple clic : on continue en mains libres
+      else recStop(true);                                                 // on relâche : envoi
+    }
+  };
+  mic.addEventListener('pointerup', () => up(false));
+  mic.addEventListener('pointercancel', () => up(true));
+  $('recCancel').addEventListener('click', () => { recStop(false); toast('Vocal annulé'); });
+  $('recSend').addEventListener('click', () => recStop(true));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && rec.state !== 'idle') recStop(false); });
+}
+updateComposerState();
+
+// ---------- appels vocaux (WebRTC ; la signalisation passe chiffrée par les relais Nostr) ----------
+const RING_SEC = 45;
+let call = null;              // { id, peer, role:'caller'|'callee', state, pc, stream, startAt, timers, muted, min }
+const callLogs = new Map();   // id d'appel -> { st, dur, pk }
+const convKeys = new Map();
+const n44 = nip44.v2 || nip44;
+function convKey(peer) {
+  if (!convKeys.has(peer)) convKeys.set(peer, (n44.utils?.getConversationKey || nip44.getConversationKey)(sk, peer));
+  return convKeys.get(peer);
+}
+function signal(peer, obj) {
+  try {
+    const content = n44.encrypt(JSON.stringify(obj), convKey(peer));
+    return publish(finalizeEvent({ kind: KIND_SIGNAL, created_at: now(), tags: [['t', ROOM], ['p', peer]], content }, sk)).catch(() => {});
+  } catch { return Promise.resolve(); }
+}
+function onSignalEvent(e) {
+  if (tagValue(e, 'p') !== pk || now() - e.created_at > 60) return;
+  let d = null;
+  try { d = JSON.parse(n44.decrypt(e.content, convKey(e.pubkey))); } catch { return; }
+  onSignal(e.pubkey, d).catch(() => {});
+}
+let iceCache = null;
+async function iceServers() {
+  if (iceCache && Date.now() - iceCache.at < 3600e3) return iceCache.list;
+  let list = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+  try {
+    const r = await Promise.race([relayFetch('/ice').then((x) => x.json()), new Promise((_, rej) => setTimeout(rej, 4000))]);
+    if (Array.isArray(r?.iceServers) && r.iceServers.length) list = r.iceServers;
+  } catch {}
+  iceCache = { at: Date.now(), list };
+  return list;
+}
+async function makePC() {
+  const pc = new RTCPeerConnection({ iceServers: await iceServers() });
+  call.stream.getTracks().forEach((t) => pc.addTrack(t, call.stream));
+  pc.ontrack = (ev) => { const a = $('callAudio'); a.srcObject = ev.streams[0]; a.play().catch(() => {}); };
+  pc.onconnectionstatechange = () => onPcState(pc);
+  pc.oniceconnectionstatechange = () => onPcState(pc);
+  return pc;
+}
+// On attend la fin de la collecte des chemins réseau (2 s max) : un seul message suffit ensuite
+const gathered = (pc) => new Promise((res) => {
+  if (pc.iceGatheringState === 'complete') return res();
+  const t = setTimeout(res, 2000);
+  pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
+});
+function onPcState(pc) {
+  if (!call || call.pc !== pc) return;
+  const st = pc.connectionState || pc.iceConnectionState;
+  if (st === 'connected' || st === 'completed') {
+    clearTimeout(call.dropTimer);
+    if (call.state !== 'active') {
+      call.state = 'active';
+      call.startAt = call.startAt || Date.now();
+      clearInterval(call.clock);
+      call.clock = setInterval(updateCallClock, 1000);
+      vibrate(30);
+      showCall();
+    }
+  } else if (st === 'disconnected' && call.state === 'active') {
+    call.state = 'reconnecting'; showCall();
+    call.dropTimer = setTimeout(() => { if (call?.pc === pc && call.state === 'reconnecting') endCall('failed'); }, 12000);
+  } else if (st === 'failed') endCall(call.startAt ? 'done' : 'failed');
+}
+async function onSignal(from, d) {
+  if (!d || typeof d.call !== 'string' || !call || call.id !== d.call || call.peer !== from) {
+    // Appel reçu alors qu'on est déjà en ligne ailleurs : occupé
+    return;
+  }
+  if (d.t === 'accept' && call.role === 'caller' && call.state === 'ringing') {
+    stopTone();
+    call.state = 'connecting'; showCall();
+    call.timers.push(setTimeout(() => { if (call?.id === d.call && call.state === 'connecting') endCall('failed'); }, 25000));
+    call.pc = await makePC();
+    await call.pc.setLocalDescription(await call.pc.createOffer());
+    await gathered(call.pc);
+    if (call?.id === d.call) signal(from, { t: 'offer', call: d.call, sdp: call.pc.localDescription.sdp });
+  } else if (d.t === 'offer' && call.role === 'callee' && call.state === 'connecting' && !call.pc) {
+    call.pc = await makePC();
+    await call.pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+    await call.pc.setLocalDescription(await call.pc.createAnswer());
+    await gathered(call.pc);
+    if (call?.id === d.call) signal(from, { t: 'answer', call: d.call, sdp: call.pc.localDescription.sdp });
+  } else if (d.t === 'answer' && call.role === 'caller' && call.pc && !call.answered) {
+    call.answered = true;
+    await call.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
+  } else if (d.t === 'decline') endCall('declined');
+  else if (d.t === 'busy') endCall('busy');
+  else if (d.t === 'hangup') endCall(call.startAt ? 'done' : 'missed');
+}
+function pickCallee() {
+  const others = knownMembers();
+  if (!others.length) { toast('Personne à appeler pour l’instant'); return; }
+  if (others.length === 1) { startCall(others[0].pk); return; }
+  $('callPickList').innerHTML = others.map((x) => `<button type="button" class="call-pick" data-callpk="${x.pk}">${avatarHtml({ ...x.u, pk: '' }, 'sm')}<span style="color:${nameColor(x.u.c)}">${esc(x.u.n)}</span>${x.on ? '<i class="sg-on"></i>' : ''}</button>`).join('');
+  $('callPick').hidden = false;
+}
+$('callPickList').addEventListener('click', (e) => { const b = e.target.closest('[data-callpk]'); if (b) { $('callPick').hidden = true; startCall(b.dataset.callpk); } });
+$('callPickClose').addEventListener('click', () => { $('callPick').hidden = true; });
+$('callPick').addEventListener('click', (e) => { if (e.target === $('callPick')) $('callPick').hidden = true; });
+$('callBtn').addEventListener('click', () => (call ? openCallScreen() : pickCallee()));
+
+async function startCall(peer) {
+  if (call) { openCallScreen(); return; }
+  if (!isId(peer) || peer === pk) return;
+  if (!profile.nick) { openProfile(); return; }
+  if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) { toast('Les appels ne marchent pas sur ce navigateur'); return; }
+  if (rec.state !== 'idle') recStop(false);
+  vp.audio.pause();
+  const id = toHex(crypto.getRandomValues(new Uint8Array(8)));
+  call = { id, peer, role: 'caller', state: 'starting', timers: [] };
+  iceServers();   // préparé pendant que ça sonne
+  unlockAudio();
+  showCall();
+  let stream;
+  try { stream = await getMic(); } catch { if (call?.id === id) { call = null; hideCall(); } toast('Micro refusé : autorise le micro pour appeler'); return; }
+  if (call?.id !== id) { stream.getTracks().forEach((t) => t.stop()); return; }
+  call.stream = stream;
+  const u = who(peer);
+  const evt = sign(KIND_ACTION, { type: 'call', call: id, n: profile.nick, to: peer, toN: u.n }, [['p', peer]]);
+  addAction({ id: evt.id, at: evt.created_at, pk, type: 'call', to: peer, n: profile.nick, toN: u.n, call: id });
+  publish(evt).then(() => notifyOthers(evt)).catch(() => toast('Appel non envoyé (réseau ?)'));
+  call.state = 'ringing';
+  startTone('out');
+  showCall();
+  call.timers.push(setTimeout(() => { if (call?.id === id && call.state === 'ringing') { signal(peer, { t: 'hangup', call: id }); endCall('missed'); } }, RING_SEC * 1000));
+}
+function incomingCall(from, id, at) {
+  if (callLogs.has(id) || from === pk) return;
+  if (call) { if (call.id !== id) signal(from, { t: 'busy', call: id }); return; }
+  call = { id, peer: from, role: 'callee', state: 'incoming', timers: [] };
+  iceServers();
+  vp.audio.pause();
+  if (rec.state !== 'idle') recStop(false);
+  startTone('in');
+  showCall();
+  call.timers.push(setTimeout(() => { if (call?.id === id && call.state === 'incoming') endCall('missed'); }, Math.max(5, RING_SEC - (now() - at)) * 1000));
+}
+async function acceptCall() {
+  if (call?.state !== 'incoming') return;
+  const id = call.id;
+  stopTone();
+  call.state = 'connecting'; showCall();
+  try { call.stream = await getMic(); } catch { toast('Micro refusé : autorise le micro pour répondre'); declineCall(); return; }
+  if (call?.id !== id) { call?.stream?.getTracks().forEach((t) => t.stop()); return; }
+  signal(call.peer, { t: 'accept', call: id });
+  call.timers.push(setTimeout(() => { if (call?.id === id && call.state === 'connecting') endCall('failed'); }, 25000));
+}
+function declineCall() { if (!call) return; signal(call.peer, { t: 'decline', call: call.id }); endCall('declined'); }
+function hangup() { if (!call) return; signal(call.peer, { t: 'hangup', call: call.id }); endCall(call.startAt ? 'done' : 'missed'); }
+function endCall(st) {
+  if (!call) return;
+  const c = call;
+  call = null;
+  c.timers.forEach(clearTimeout); clearInterval(c.clock); clearTimeout(c.dropTimer);
+  stopTone();
+  try { c.pc?.close(); } catch {}
+  c.stream?.getTracks().forEach((t) => t.stop());
+  $('callAudio').srcObject = null;
+  const dur = c.startAt ? Math.round((Date.now() - c.startAt) / 1000) : 0;
+  // Le journal d'appel (ligne dans le chat) est écrit par la personne qui a appelé
+  if (c.role === 'caller' && c.state !== 'starting') {
+    const status = dur ? 'done' : st;
+    const evt = sign(KIND_ACTION, { type: 'callend', call: c.id, st: status, dur, n: profile.nick, to: c.peer }, [['p', c.peer]]);
+    callLogs.set(c.id, { st: status, dur, pk });
+    queueRender();
+    publish(evt).then(() => { if (status === 'missed') notifyOthers(evt); }).catch(() => {});
+  }
+  hideCall();
+  const msg = { done: `Appel terminé · ${fmtDur(dur)}`, declined: 'Appel refusé', busy: 'Occupé : déjà en appel', failed: 'Connexion impossible (réseau trop restrictif ?)', missed: c.role === 'caller' ? 'Pas de réponse' : '' }[dur ? 'done' : st];
+  if (msg) toast(msg);
+}
+// --- sonneries ---
+let toneTimer = 0;
+function beep(f, t, len, vol) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .02); g.gain.setValueAtTime(vol, t + len - .05); g.gain.linearRampToValueAtTime(0, t + len);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + len + .02);
+}
+function startTone(kind) {
+  stopTone();
+  const play = () => {
+    if (kind === 'in') vibrate([300, 150, 300]);
+    if (!actx || actx.state !== 'running') return;
+    const t = actx.currentTime;
+    if (kind === 'in') { beep(880, t, .3, .14); beep(660, t + .38, .3, .14); beep(880, t + .76, .3, .14); beep(660, t + 1.14, .3, .14); }
+    else beep(440, t, 1.2, .05);
+  };
+  play();
+  toneTimer = setInterval(play, kind === 'in' ? 3000 : 3500);
+}
+function stopTone() { clearInterval(toneTimer); toneTimer = 0; }
+// --- écran d'appel ---
+function callStateText() {
+  if (!call) return '';
+  return { starting: 'Accès au micro…', ringing: 'Ça sonne…', incoming: 'Appel vocal entrant…', connecting: 'Connexion…', reconnecting: 'Reconnexion…',
+    active: fmtDur((Date.now() - call.startAt) / 1000) }[call.state] || '';
+}
+function showCall() {
+  if (!call) return;
+  const u = who(call.peer);
+  const c = validColor(u.c) ? u.c : '#7c5cff';
+  $('callBg').style.background = `radial-gradient(circle at 50% 30%, color-mix(in srgb, ${c} 55%, #0c0b18), #0c0b18 75%)`;
+  $('callAvatar').innerHTML = avatarHtml({ ...u, pk: '' }, 'xxl');
+  $('callAvatar').classList.toggle('ringing', ['ringing', 'incoming', 'starting'].includes(call.state));
+  $('callName').textContent = u.n;
+  $('callState').textContent = callStateText();
+  $('callActions').innerHTML = call.state === 'incoming'
+    ? `<button type="button" class="call-act red" data-call-act="decline" aria-label="Refuser">${ICON.hang}<span>Refuser</span></button>
+       <button type="button" class="call-act green" data-call-act="accept" aria-label="Accepter">${ICON.phone}<span>Accepter</span></button>`
+    : `<button type="button" class="call-act ${call.muted ? 'on' : ''}" data-call-act="mute" aria-label="Micro">${call.muted ? ICON.micOff : ICON.mic}<span>${call.muted ? 'Micro coupé' : 'Micro'}</span></button>
+       <button type="button" class="call-act red" data-call-act="hangup" aria-label="Raccrocher">${ICON.hang}<span>Raccrocher</span></button>`;
+  $('callMin').hidden = call.state === 'incoming';
+  if (!call.min) $('callScreen').hidden = false;
+  updateCallBar();
+}
+function updateCallClock() { if (!call) return; $('callState').textContent = callStateText(); updateCallBar(); }
+function updateCallBar() {
+  $('callBar').hidden = !call || !call.min;
+  if (call) $('callBarText').textContent = `${who(call.peer).n} · ${callStateText()}`;
+}
+function openCallScreen() { if (!call) return; call.min = false; $('callScreen').hidden = false; updateCallBar(); }
+function hideCall() { $('callScreen').hidden = true; $('callBar').hidden = true; }
+$('callActions').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-call-act]')?.dataset.callAct;
+  if (a === 'accept') acceptCall();
+  else if (a === 'decline') declineCall();
+  else if (a === 'hangup') hangup();
+  else if (a === 'mute' && call?.stream) {
+    call.muted = !call.muted;
+    call.stream.getAudioTracks().forEach((t) => { t.enabled = !call.muted; });
+    showCall();
+  }
+});
+$('callMin').addEventListener('click', () => { if (!call) return; call.min = true; $('callScreen').hidden = true; updateCallBar(); });
+$('callBar').addEventListener('click', (e) => { if (e.target.closest('#callBarHang')) hangup(); else openCallScreen(); });
+window.addEventListener('pagehide', () => { if (call) hangup(); });
+// --- ligne d'historique dans le chat ---
+function callLogHtml(it) {
+  const s = it.s;
+  const a = who(s.pk, { n: s.n }), b = who(s.to, { n: s.toN });
+  const lg = callLogs.get(s.call);
+  const log = lg && lg.pk === s.pk ? lg : null;
+  const mine = s.pk === pk, forMe = s.to === pk;
+  const A = `<b style="color:${nameColor(a.c)}">${esc(a.n)}</b>`, B = `<b style="color:${nameColor(b.c)}">${esc(b.n)}</b>`;
+  let icon = '📞', txt, cls = '';
+  if (!log) txt = call?.id === s.call ? `${A} appelle ${B}…` : `Appel de ${A} à ${B}`;
+  else if (log.st === 'done') txt = `Appel vocal entre ${A} et ${B} · ${fmtDur(log.dur)}`;
+  else {
+    icon = '📵'; cls = ' missed';
+    txt = { missed: forMe ? `Appel manqué de ${A}` : `${B} n’a pas répondu`, declined: `${B} a refusé l’appel`, busy: `${B} était déjà en appel`, failed: 'Appel interrompu (connexion)' }[log.st] || 'Appel terminé';
+  }
+  const other = mine ? s.to : s.pk;
+  const btn = (mine || forMe) && !call ? `<button type="button" class="sys-btn" data-call="${other}">Rappeler</button>` : '';
+  return `<div class="sys call${cls}"><span>${icon} ${txt}${btn}</span><time>${hm(it.at)}</time></div>`;
+}
 
 // ---------- son des messages ----------
 let soundOn = store.get('bavard.sound') !== '0';

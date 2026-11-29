@@ -140,6 +140,20 @@ export default {
     const url = new URL(req.url);
     const { pathname } = url;
     if (req.method === 'GET' && pathname === '/gifs') return gifs(req, env, ctx, url);
+    if (req.method === 'GET' && pathname === '/ice') {
+      // Serveurs réseau pour les appels vocaux. STUN gratuits ; TURN Cloudflare si une clé est configurée.
+      const stun = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+      if (env.TURN_KEY_ID && env.TURN_KEY_TOKEN) {
+        try {
+          const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
+            method: 'POST', headers: { Authorization: `Bearer ${env.TURN_KEY_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl: 86400 }),
+          });
+          const d = await r.json();
+          if (r.ok && Array.isArray(d.iceServers)) return json(req, { iceServers: d.iceServers, turn: true });
+        } catch {}
+      }
+      return json(req, { iceServers: stun, turn: false });
+    }
     if (req.method === 'GET' && pathname === '/status') {
       // Diagnostic : quels services de notification sont inscrits (sans aucune donnée secrète)
       const subs = await getSubs(env);
@@ -200,15 +214,16 @@ export default {
       const nick = String(d.n || 'Quelqu\'un').slice(0, 24);
       const text = typeof d.m === 'string' && d.m.trim() ? d.m.trim() : '';
       const isAction = e.kind === KIND_ACTION;
-      if (isAction && !(d.type === 'kiss' || d.type === 'gift')) return json(req, { error: 'action' }, 400);
-      const payload = isAction ? JSON.stringify({
-        title: d.type === 'gift' ? '🎁 Un cadeau t\'attend !' : '💋 Bisou !',
-        body: d.type === 'gift' ? `${nick} t'a envoyé un cadeau. Viens l'ouvrir !` : `${nick} t'a fait un bisou`,
-        url: SITE,
-        id: e.id,
-      }) : JSON.stringify({
+      const ACTIONS = {
+        kiss: { title: '💋 Bisou !', body: `${nick} t'a fait un bisou` },
+        gift: { title: '🎁 Un cadeau t\'attend !', body: `${nick} t'a envoyé un cadeau. Viens l'ouvrir !` },
+        call: { title: '📞 Appel vocal', body: `${nick} t'appelle… Ouvre Bavard pour répondre`, call: true },
+        callend: { title: '📵 Appel manqué', body: `Appel manqué de ${nick}` },
+      };
+      if (isAction && (!ACTIONS[d.type] || (d.type === 'callend' && d.st !== 'missed'))) return json(req, { error: 'action' }, 400);
+      const payload = isAction ? JSON.stringify({ ...ACTIONS[d.type], url: SITE, id: e.id }) : JSON.stringify({
         title: nick,
-        body: text ? (text.length > 140 ? text.slice(0, 139) + '…' : text) + (d.img ? ' 📷' : '') : d.img ? '📷 Image' : d.gif ? '🎞️ GIF' : 'Nouveau message',
+        body: text ? (text.length > 140 ? text.slice(0, 139) + '…' : text) + (d.img ? ' 📷' : '') : d.aud ? '🎤 Message vocal' : d.img ? '📷 Image' : d.gif ? '🎞️ GIF' : 'Nouveau message',
         url: SITE,
         id: e.id,
       });
