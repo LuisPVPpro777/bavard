@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <title>Bavard — chat</title>
+  <title>Bavard</title>
   <meta name="description" content="Un seul chat, simple et rapide.">
   <script>try { const t = localStorage.getItem('bavard.theme'); if (t === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
   <link rel="manifest" href="manifest.webmanifest">
@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Caveat:wght@400;700&family=Special+Elite&family=VT323&family=MedievalSharp&family=Playfair+Display:wght@400;700&family=Comic+Neue:wght@400;700&family=Orbitron:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Creepster&family=JetBrains+Mono:wght@400;700&family=Lobster&family=Bangers&family=Press+Start+2P&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Bebas+Neue&family=Rubik+Glitch&family=Cinzel:wght@400;700&family=Rye&family=Fredoka:wght@400;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=24">
+  <link rel="stylesheet" href="style.css?v=25">
   <link rel="icon" id="favicon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -32,7 +32,7 @@
         <div class="head-actions">
           <button type="button" class="head-btn icon" id="callBtn" data-label="Appel vocal" title="Appel vocal"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></button>
           <button type="button" class="head-btn icon" id="videoBtn" data-label="Appel vidéo" title="Appel vidéo"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="m16 10.5 6-3.5v10l-6-3.5"/></svg></button>
-          <button type="button" class="head-btn icon" id="partyBtn" data-label="Soirée film" title="Lancer une soirée film (admin)" hidden><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2.5"/><path d="M7 3v18M17 3v18M2 8h5M2 12h5M2 16h5M17 8h5M17 12h5M17 16h5"/></svg></button>
+          <button type="button" class="head-btn icon" id="partyBtn" data-label="Regarder ensemble" title="Regarder ensemble (YouTube, film)"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2.5"/><path d="M7 3v18M17 3v18M2 8h5M2 12h5M2 16h5M17 8h5M17 12h5M17 16h5"/></svg></button>
           <button type="button" class="head-btn icon" id="searchBtn" data-label="Rechercher" title="Rechercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button>
           <button type="button" class="head-btn icon" id="galleryBtn" data-label="Médias" title="Photos et GIF envoyés"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
           <button type="button" class="head-btn icon" id="settingsBtn" data-label="Mon profil" title="Mon profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -205,18 +205,30 @@
 
   <!-- Soirée film : lancement (admin) -->
   <div class="modal" id="partyModal" hidden>
-    <form class="card party-card" id="partyForm">
-      <div class="card-emoji">🎬</div>
-      <h2>Soirée film</h2>
-      <p>Choisis un épisode ou un film sur ton appareil. Ton navigateur le diffuse en direct à tous ceux qui rejoignent, avec un appel de groupe : rien n’est mis en ligne, ça démarre tout de suite.</p>
-      <label class="pf-file"><input type="file" id="partyFile" accept="video/*,.mp4,.m4v,.mkv,.webm,.mov"><span id="partyFileName">📂 Choisir une vidéo (.mp4…)</span></label>
-      <input id="partyTitle" maxlength="80" placeholder="Titre (ex. : Saison 1 · Épisode 3)" autocomplete="off">
-      <small>🎧 Mettez des écouteurs pour éviter l’écho, et garde cet onglet ouvert pendant la soirée.</small>
-      <div class="gift-actions">
-        <button type="button" class="ghost-btn" id="partyCancel">Annuler</button>
-        <button type="submit" class="primary" id="partyGo" disabled>Lancer la soirée</button>
-      </div>
-    </form>
+    <div class="card party-card">
+      <div class="card-emoji">🍿</div>
+      <h2>Regarder ensemble</h2>
+      <div class="seg" id="partyTabs"><button type="button" data-ptab="yt" class="on">📺 YouTube</button><button type="button" data-ptab="file">🎬 Fichier vidéo</button></div>
+      <form class="pt-pane" id="ytForm">
+        <p>Colle le lien d’une vidéo YouTube : elle se lance chez tout le monde au même moment, avec un appel de groupe.</p>
+        <input id="ytUrl" placeholder="https://youtu.be/…" autocomplete="off" inputmode="url" enterkeyhint="go">
+        <div class="yt-prev" id="ytPrev" hidden></div>
+        <div class="gift-actions">
+          <button type="button" class="ghost-btn" data-pclose>Annuler</button>
+          <button type="submit" class="primary" id="ytGo" disabled>Lancer</button>
+        </div>
+      </form>
+      <form class="pt-pane" id="partyForm" hidden>
+        <p>Choisis un épisode ou un film sur ton appareil. Ton navigateur le diffuse en direct à tous ceux qui rejoignent, avec un appel de groupe : rien n’est mis en ligne, ça démarre tout de suite.</p>
+        <label class="pf-file"><input type="file" id="partyFile" accept="video/*,.mp4,.m4v,.mkv,.webm,.mov"><span id="partyFileName">📂 Choisir une vidéo (.mp4…)</span></label>
+        <input id="partyTitle" maxlength="80" placeholder="Titre (ex. : Saison 1 · Épisode 3)" autocomplete="off">
+        <small>🎧 Mettez des écouteurs pour éviter l’écho, et garde cet onglet ouvert pendant la soirée.</small>
+        <div class="gift-actions">
+          <button type="button" class="ghost-btn" id="partyCancel">Annuler</button>
+          <button type="submit" class="primary" id="partyGo" disabled>Lancer la soirée</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- Soirée film : écran -->
@@ -224,6 +236,8 @@
     <div class="pv-stage" id="pvStage">
       <video id="pvMain" playsinline preload="auto"></video>
       <video id="pvSrc" class="pv-src" playsinline preload="auto"></video>
+      <div class="pv-yt" id="pvYTBox"></div>
+      <div class="pv-shield"></div>
       <div class="pv-subs" id="pvSubs" hidden></div>
       <div class="pv-wait" id="pvWait" hidden></div>
       <div class="pv-pause"><svg viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="currentColor" stroke="none"/></svg>En pause</div>
@@ -320,13 +334,13 @@
     <form class="card" id="gateForm">
       <div class="card-emoji">🔒</div>
       <h2>Accès protégé</h2>
-      <p>Entre le mot de passe pour accéder au chat.</p>
+      <p>Entre ton mot de passe pour continuer.</p>
       <input id="gateInput" type="password" placeholder="Mot de passe" autocomplete="off">
       <button type="submit" class="primary" id="gateBtn">Entrer</button>
       <small id="gateMsg">&nbsp;</small>
     </form>
   </div>
 
-  <script type="module" src="app.js?v=25"></script>
+  <script type="module" src="app.js?v=27"></script>
 </body>
 </html>

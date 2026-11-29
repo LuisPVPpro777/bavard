@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bavard — révisions</title>
+  <script>try { if (localStorage.getItem('bavard.theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
+  <style>
+    :root, :root[data-theme="dark"] { --bg: #0c0b18; --side: #121124; --panel: #15142a; --panel-2: #1d1b36; --hover: rgba(255, 255, 255, .04); --text: #ecebf7;
+      --muted: #8c89ad; --faint: #5f5c80; --border: #25233f; --accent: #7c5cff; --accent-2: #a66cff; --accent-soft: rgba(124, 92, 255, .16);
+      --shadow: 0 12px 40px rgba(0, 0, 0, .45); --bg-img: url('img/fond-sombre.webp'); --glass: rgba(21, 20, 42, .72); --paper: rgba(21, 20, 42, .8); color-scheme: dark; }
+    :root[data-theme="light"] { --bg: #f3f2fa; --side: #fff; --panel: #fff; --panel-2: #f0eff8; --hover: rgba(20, 10, 80, .035); --text: #18172b; --muted: #6c6a8a;
+      --faint: #9b99b5; --border: #e4e2f0; --accent-soft: rgba(124, 92, 255, .12); --shadow: 0 12px 40px rgba(40, 30, 100, .12); --bg-img: url('img/fond-clair.jpg');
+      --glass: rgba(255, 255, 255, .7); --paper: rgba(255, 255, 255, .86); color-scheme: light; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; overflow: hidden; }
+    body { font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    .layout { height: 100dvh; display: grid; grid-template-columns: 290px 1fr; gap: 10px; padding: 10px; }
+    .side { display: flex; flex-direction: column; min-height: 0; background: var(--side); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 12px; }
+    .logo { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+    .brand b { display: block; font-size: 16px; }
+    .brand small { color: var(--muted); font-size: 12.5px; }
+    .search { margin: 0 12px 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--panel-2); border-radius: 12px; padding: 0 10px; color: var(--muted); }
+    .search input { flex: 1; min-width: 0; border: none; background: none; outline: none; padding: 9px 0; color: var(--text); }
+    .search:focus-within { border-color: var(--accent); }
+    .side-title { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 10px 18px 6px; }
+    .subjects { padding: 0 8px; display: flex; flex-direction: column; gap: 1px; }
+    .side-item { display: flex; align-items: center; gap: 8px; width: 100%; border: none; background: none; padding: 7px 10px; border-radius: 10px; text-align: left; font-size: 14.5px; color: var(--muted); }
+    .side-item:hover { background: var(--hover); color: var(--text); }
+    .side-item.active { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+    .side-item .hash { font-weight: 700; }
+    .side-item span { flex: 1; }
+    .side-item small { font-size: 12px; color: var(--faint); }
+    .notes { flex: 1; overflow-y: auto; padding: 0 8px 10px; border-top: 1px solid var(--border); margin-top: 8px; }
+    .note { display: block; width: 100%; border: none; background: none; text-align: left; padding: 10px; border-radius: 12px; margin-top: 4px; }
+    .note:hover { background: var(--hover); }
+    .note.on { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--accent); }
+    .note b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .note .meta { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin: 2px 0 3px; }
+    .note .meta i { width: 7px; height: 7px; border-radius: 50%; }
+    .note p { margin: 0; font-size: 12.5px; color: var(--faint); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .empty { padding: 26px 10px; text-align: center; color: var(--muted); font-size: 14px; }
+    .side-foot { padding: 10px 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--faint); display: flex; align-items: center; gap: 8px; }
+    .side-foot i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+    .center { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 18px; border: 1px solid var(--border); overflow: hidden;
+      background-color: var(--panel); background-image: var(--bg-img); background-size: cover; background-position: center bottom; }
+    .head { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--border); background: var(--glass); backdrop-filter: blur(10px); }
+    .head-hash { font-size: 30px; font-weight: 500; color: var(--muted); }
+    .head-title { flex: 1; min-width: 0; }
+    .head-title h1 { margin: 0; font-size: 20px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .head-title p { margin: 3px 0 0; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .head-title p i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+    .head-btn { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--panel-2); border-radius: 12px; padding: 9px 14px; font-size: 14px; font-weight: 500; }
+    .head-btn:hover { border-color: var(--accent); }
+    .head-btn.icon { padding: 9px; color: var(--muted); }
+    .head-btn.primary { border: none; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); font-weight: 600; }
+    .back { display: none; }
+    .page { flex: 1; overflow-y: auto; padding: 22px; display: flex; }
+    .sheet { width: min(860px, 100%); margin: 0 auto; background: var(--paper); backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: 18px;
+      box-shadow: var(--shadow); display: flex; flex-direction: column; min-height: 100%; }
+    .sheet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 18px 24px 0; }
+    .sheet-meta select, .sheet-meta input { border: 1px solid var(--border); background: var(--panel-2); border-radius: 10px; padding: 6px 10px; font-size: 13px; outline: none; }
+    .sheet-meta select:focus, .sheet-meta input:focus { border-color: var(--accent); }
+    .saved { margin-left: auto; font-size: 12px; color: var(--muted); }
+    .title { border: none; outline: none; background: none; font-size: 26px; font-weight: 800; letter-spacing: -.02em; padding: 12px 24px 4px; }
+    textarea { flex: 1; min-height: 50vh; border: none; outline: none; resize: none; background: none; padding: 8px 24px 26px; font-size: 15px; line-height: 1.75; }
+    @media (max-width: 780px) {
+      .layout { grid-template-columns: 1fr; padding: 0; gap: 0; }
+      .side, .center { grid-area: 1 / 1; border-radius: 0; border: none; }
+      .center { display: none; }
+      .layout.editing .center { display: flex; }
+      .layout.editing .side { display: none; }
+      .back { display: grid; }
+      .head-hash { display: none; }
+      .brand { padding-top: max(16px, env(safe-area-inset-top)); }
+      .head { padding-top: max(12px, env(safe-area-inset-top)); gap: 10px; }
+      .head .label { display: none; }
+      .page { padding: 10px; }
+      .sheet-meta { padding: 14px 16px 0; }
+      .title { padding: 10px 16px 2px; font-size: 22px; }
+      textarea { padding: 6px 16px 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout" id="app">
+    <aside class="side">
+      <div class="brand"><div class="logo">📒</div><div><b>Révisions brevet</b><small>3e · brevet 2027</small></div></div>
+      <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="q" placeholder="Rechercher…" autocomplete="off"></label>
+      <div class="side-title"><span>Matières</span></div>
+      <div class="subjects" id="subjects"></div>
+      <div class="notes" id="notes"></div>
+      <div class="side-foot"><i></i>Enregistré sur cet appareil</div>
+    </aside>
+    <main class="center">
+      <header class="head">
+        <button class="head-btn icon back" id="back" type="button" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+        <span class="head-hash">#</span>
+        <div class="head-title"><h1 id="hTitle">notes</h1><p><i></i><span id="hSub"></span></p></div>
+        <button class="head-btn primary" id="new" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="label">Nouvelle note</span></button>
+        <button class="head-btn icon" id="del" type="button" title="Supprimer la note"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+      </header>
+      <div class="page">
+        <div class="sheet">
+          <div class="sheet-meta"><select id="subj"></select><input type="date" id="date"><span class="saved" id="saved"></span></div>
+          <input class="title" id="title" placeholder="Titre de la note">
+          <textarea id="body" placeholder="Écris ta note ici…"></textarea>
+        </div>
+      </div>
+    </main>
+  </div>
+<script>
+const SUBJ = [
+  ['emc', 'emc', '#7c5cff'], ['hist', 'histoire', '#f59e0b'], ['geo', 'géographie', '#22c3c3'], ['fr', 'français', '#ff5fa2'],
+  ['maths', 'maths', '#4a9dff'], ['sci', 'sciences', '#22c55e'], ['plan', 'planning', '#9aa0b4'],
+];
+const SEED = [
+  { s: 'emc', d: '2026-11-24', t: 'Valeurs et symboles de la République', b: `Article 1 de la Constitution (4 octobre 1958) :
+« La France est une République indivisible, laïque, démocratique et sociale. »
+
+Devise : Liberté, Égalité, Fraternité (inscrite dans la Constitution, article 2)
+
+Les symboles :
+- le drapeau bleu, blanc, rouge (né pendant la Révolution)
+- La Marseillaise : écrite par Rouget de Lisle en 1792, hymne national
+- Marianne : la figure de la République (bustes dans les mairies, timbres)
+- le 14 juillet : fête nationale depuis 1880 (souvenir du 14 juillet 1789 et de la fête de la Fédération de 1790)
+- le coq gaulois (symbole non officiel)
+
+À retenir pour le brevet : savoir expliquer à quoi sert un symbole -> rassembler les citoyens autour de valeurs communes.` },
+  { s: 'emc', d: '2026-11-17', t: 'La laïcité', b: `Définition : séparation de l'État et des religions. L'État est neutre, il ne reconnaît et ne finance aucun culte, mais il garantit la liberté de croire ou de ne pas croire.
+
+Dates :
+- 9 décembre 1905 : loi de séparation des Églises et de l'État
+- 15 mars 2004 : loi qui interdit les signes religieux ostensibles à l'école publique
+- 2013 : Charte de la laïcité affichée dans les écoles
+- 9 décembre : journée de la laïcité
+
+À l'école : les élèves peuvent avoir leurs convictions, mais pas de prosélytisme ; les professeurs doivent être neutres.
+
+Exemple de sujet : « Pourquoi la laïcité permet-elle de vivre ensemble ? » -> liberté de conscience + égalité de tous + neutralité de l'État.` },
+  { s: 'emc', d: '2026-11-10', t: 'Droits et devoirs du citoyen', b: `Les grands textes :
+- 26 août 1789 : Déclaration des droits de l'homme et du citoyen (DDHC)
+- 10 décembre 1948 : Déclaration universelle des droits de l'homme (ONU)
+- 20 novembre 1989 : Convention internationale des droits de l'enfant (CIDE)
+
+Être citoyen français :
+- nationalité française + majorité (18 ans) -> droits civiques et politiques
+- droit de vote à 18 ans depuis 1974 (avant : 21 ans)
+- droit de vote des femmes : ordonnance du 21 avril 1944, premier vote le 29 avril 1945
+
+Devoirs : respecter la loi, payer ses impôts, participer à la JDC (journée défense et citoyenneté), être juré d'assises si on est tiré au sort.
+
+Citoyenneté européenne : traité de Maastricht (1992) -> voter aux élections européennes et municipales dans un autre pays de l'UE.` },
+  { s: 'emc', d: '2026-11-03', t: 'La justice en France', b: `Les principes :
+- présomption d'innocence (on est innocent tant que la culpabilité n'est pas prouvée)
+- droit d'être défendu par un avocat
+- la justice est rendue « au nom du peuple français »
+
+Les infractions : contravention (tribunal de police) < délit (tribunal correctionnel) < crime (cour d'assises)
+
+Justice des mineurs : juge des enfants, tribunal pour enfants ; on privilégie l'éducation plutôt que la punition.
+
+Dates :
+- 9 octobre 1981 : abolition de la peine de mort (Robert Badinter)
+- 2011 : création du Défenseur des droits
+
+Méthode : dans une situation pratique, toujours citer la règle (la loi) + expliquer qui la fait respecter.` },
+  { s: 'emc', d: '2026-10-13', t: 'Égalité et lutte contre les discriminations', b: `Discrimination = traiter quelqu'un moins bien à cause de son origine, son sexe, son handicap, sa religion… C'est puni par la loi.
+
+Égalité femmes-hommes :
+- 1944 : droit de vote des femmes
+- 1965 : les femmes peuvent travailler et ouvrir un compte sans l'accord du mari
+- 1975 : loi Veil (IVG)
+- 6 juin 2000 : loi sur la parité en politique
+
+Autres dates :
+- 27 avril 1848 : abolition de l'esclavage (Victor Schœlcher)
+- 1972 : loi contre le racisme
+- 2005 : loi pour l'égalité des droits des personnes handicapées
+
+Qui agit ? Le Défenseur des droits, les associations (SOS Racisme, Ligue des droits de l'homme…), la justice.` },
+  { s: 'emc', d: '2026-09-29', t: 'Défense, paix et engagement', b: `La Défense nationale protège le territoire et la population.
+- 1997 : fin du service militaire obligatoire -> armée professionnelle
+- JDC obligatoire pour tous les jeunes (recensement à 16 ans)
+- l'armée participe aussi à des opérations extérieures et à des missions de l'ONU
+
+Organisations internationales :
+- ONU créée en 1945 (siège à New York)
+- OTAN créée en 1949
+
+S'engager : associations (loi du 1er juillet 1901), délégué de classe, service civique, sapeurs-pompiers volontaires, bénévolat.` },
+  { s: 'emc', d: '2026-11-26', t: 'Méthode — sujet d’EMC au brevet', b: `Le sujet part de documents + une situation pratique.
+
+1) Lire les documents : qui parle ? quand ? quelle valeur est en jeu ?
+2) Répondre aux questions en citant les documents (« d'après le document 1… »)
+3) Situation pratique : rédiger un texte (affiche, lettre, discours…) en utilisant :
+   - les valeurs (liberté, égalité, fraternité, laïcité)
+   - les règles (loi, règlement intérieur)
+   - des exemples concrets
+
+Mots à placer : citoyenneté, droits, devoirs, discrimination, démocratie, engagement.
+Ne pas oublier : introduction courte + conclusion avec mon avis argumenté.` },
+  { s: 'hist', d: '2026-11-21', t: 'Dates clés à connaître (brevet)', b: `1914-1918 : Première Guerre mondiale (Verdun 1916, armistice le 11 novembre 1918)
+1917 : révolution russe
+1933 : Hitler arrive au pouvoir en Allemagne
+1936 : Front populaire en France
+1939-1945 : Seconde Guerre mondiale
+18 juin 1940 : appel du général de Gaulle
+1942-1945 : génocide des Juifs et des Tsiganes
+6 juin 1944 : débarquement en Normandie
+8 mai 1945 : capitulation de l'Allemagne
+1947-1991 : guerre froide
+1957 : traité de Rome (CEE)
+1958 : début de la Ve République
+1962 : indépendance de l'Algérie
+9 novembre 1989 : chute du mur de Berlin
+1992 : traité de Maastricht (Union européenne)` },
+  { s: 'geo', d: '2026-11-05', t: 'La France et l’Union européenne', b: `L'UE : 27 pays, monnaie l'euro (2002 pour les pièces et billets), espace Schengen (libre circulation).
+
+Institutions : Parlement européen (élu par les citoyens), Commission européenne, Conseil européen.
+
+Aménagement : les fonds européens aident les régions en difficulté (routes, réseaux, agriculture).
+
+Croquis à savoir faire : les aires urbaines françaises (Paris, Lyon, Marseille, Toulouse, Lille…), les axes de transport, les espaces productifs.
+Penser à la légende organisée !` },
+  { s: 'fr', d: '2026-10-20', t: 'Figures de style', b: `Comparaison : rapproche deux éléments avec un outil (comme, tel…)
+Métaphore : comparaison sans outil (« cette faucille d'or dans le champ des étoiles » — Hugo)
+Personnification : donner des caractéristiques humaines à une chose
+Hyperbole : exagération
+Anaphore : répétition en début de vers / de phrase
+Antithèse : deux idées opposées rapprochées
+Oxymore : deux mots opposés côte à côte (« obscure clarté » — Corneille)
+
+Dictée du brevet : revoir les accords du participe passé avec avoir (COD placé avant).` },
+  { s: 'plan', d: '2026-11-28', t: 'Planning de révisions', b: `☐ mar. 1er déc. : contrôle d'EMC (laïcité + droits et devoirs)
+☐ jeu. 3 déc. : interro dates d'histoire
+☐ lun. 7 déc. : rédaction en français
+☐ ven. 11 déc. : DS de maths (fonctions, Pythagore, Thalès)
+☐ janvier : oral blanc (choisir le sujet avant les vacances)
+☐ 4-5 février : brevet blanc
+☐ fin juin 2027 : BREVET
+
+Fiches à finir : symboles de la République, dates de la laïcité, frise 1914-1945.` },
+];
+const KEY = 'cours.notes.brevet';
+let notes = [];
+try { notes = JSON.parse(localStorage.getItem(KEY) || 'null') || []; } catch {}
+if (!notes.length) notes = SEED.map((n, i) => ({ id: 'n' + i, ...n }));
+let cur = null, filter = '', subj = 'all';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const S = (k) => SUBJ.find((x) => x[0] === k) || SUBJ[SUBJ.length - 1];
+const fmt = (d) => { try { return new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return d; } };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(notes)); } catch {} };
+function visible() {
+  const q = filter.toLowerCase();
+  return notes.filter((n) => (subj === 'all' || n.s === subj) && (!q || (n.t + ' ' + n.b).toLowerCase().includes(q))).sort((a, b) => b.d.localeCompare(a.d));
+}
+function renderSide() {
+  const row = (k, label, color, count) => `<button class="side-item${subj === k ? ' active' : ''}" data-s="${k}"><span class="hash" style="color:${color}">#</span><span>${label}</span><small>${count}</small></button>`;
+  $('subjects').innerHTML = row('all', 'toutes les notes', 'var(--muted)', notes.length) + SUBJ.map(([k, l, c]) => row(k, l, c, notes.filter((n) => n.s === k).length)).join('');
+}
+function renderList() {
+  const v = visible();
+  $('notes').innerHTML = v.length ? v.map((n) => `<button class="note${cur && cur.id === n.id ? ' on' : ''}" data-id="${n.id}"><b>${esc(n.t || 'Sans titre')}</b>
+    <span class="meta"><i style="background:${S(n.s)[2]}"></i>${S(n.s)[1]} · ${fmt(n.d)}</span><p>${esc(n.b.slice(0, 140))}</p></button>`).join('') : '<div class="empty">Aucune note</div>';
+}
+function renderHead() {
+  if (!cur) return;
+  $('hTitle').textContent = S(cur.s)[1];
+  const n = notes.filter((x) => x.s === cur.s).length;
+  $('hSub').textContent = `${n} note${n > 1 ? 's' : ''} · cours du ${fmt(cur.d)}`;
+}
+function open(n, edit) {
+  cur = n;
+  $('subj').innerHTML = SUBJ.map(([k, l]) => `<option value="${k}"${n.s === k ? ' selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('');
+  $('date').value = n.d;
+  $('title').value = n.t;
+  $('body').value = n.b;
+  $('saved').textContent = '';
+  if (edit) $('app').classList.add('editing');
+  renderHead();
+  renderList();
+}
+let tm = 0;
+function changed() {
+  if (!cur) return;
+  cur.t = $('title').value; cur.b = $('body').value; cur.s = $('subj').value; cur.d = $('date').value || cur.d;
+  $('saved').textContent = '…';
+  clearTimeout(tm);
+  tm = setTimeout(() => { save(); $('saved').textContent = 'Enregistré'; renderList(); renderSide(); renderHead(); }, 500);
+}
+for (const id of ['title', 'body', 'subj', 'date']) $(id).addEventListener('input', changed);
+$('notes').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) open(notes.find((n) => n.id === b.dataset.id), true); });
+$('subjects').addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (!b) return; subj = b.dataset.s; renderSide(); renderList(); });
+$('q').addEventListener('input', () => { filter = $('q').value; renderList(); });
+$('new').addEventListener('click', () => {
+  const n = { id: 'n' + Date.now(), s: subj === 'all' ? (cur?.s || 'emc') : subj, d: new Date().toISOString().slice(0, 10), t: '', b: '' };
+  notes.unshift(n); save(); renderSide(); open(n, true); $('title').focus();
+});
+$('del').addEventListener('click', () => {
+  if (!cur || !confirm('Supprimer cette note ?')) return;
+  notes = notes.filter((n) => n !== cur); save(); cur = null; $('app').classList.remove('editing');
+  renderSide(); const v = visible(); if (v[0]) open(v[0]); else renderList();
+});
+$('back').addEventListener('click', () => { $('app').classList.remove('editing'); renderList(); });
+renderSide();
+open(visible()[0] || notes[0]);
+</script>
+</body>
+</html>

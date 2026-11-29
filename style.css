@@ -1090,3 +1090,27 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 .pv-menu button:disabled { opacity: .45; }
 .pv-menu button.on::before { content: "✓"; position: absolute; left: 10px; color: var(--accent); font-weight: 800; }
 .pv-menu p { margin: 6px; opacity: .75; font-size: 14px; }
+
+/* Regarder ensemble : YouTube */
+#partyModal { z-index: 75; }
+.seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--border); }
+.seg[hidden] { display: none; }
+.seg button { flex: 1; border: none; background: none; color: var(--muted); border-radius: 9px; padding: 8px; font-weight: 600; }
+.seg button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, .15); }
+.pt-pane { display: flex; flex-direction: column; gap: 12px; }
+.pt-pane[hidden] { display: none; }
+.yt-prev { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--border); text-align: left; }
+.yt-prev[hidden] { display: none; }
+.yt-prev img { width: 112px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; flex: none; }
+.yt-prev span { font-weight: 600; font-size: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pv-yt, .pv-shield { display: none; }
+.party-screen.yt #pvMain { display: none; }
+.party-screen.yt .pv-yt { display: block; position: absolute; inset: 0; }
+.pv-yt iframe { width: 100%; height: 100%; border: 0; display: block; }
+.party-screen.yt .pv-shield { display: block; position: absolute; inset: 0; z-index: 1; }
+.party-screen.tap .pv-shield, .party-screen.tap .pv-wait { pointer-events: none; }
+.yt-watch { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; padding: 4px 12px 4px 4px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--panel-2); color: var(--text); font-weight: 600; font-size: 13px; cursor: pointer; }
+.yt-watch:hover { border-color: #ff3d3d; }
+.yt-watch img { width: 48px; height: 36px; object-fit: cover; border-radius: 6px; }
+.yt-watch svg { width: 14px; height: 14px; color: #ff3d3d; }

@@ -149,6 +149,7 @@ profile.font = validFont(profile.font);
 profile.frame = validFrame(profile.frame);
 profile.status = cleanStatus(profile.status);
 let isAdmin = false;
+let chatOn = false;           // le chat n'apparaît (titre, icône) qu'une fois le bon mot de passe entré
 
 // ---------- état ----------
 const pool = new SimplePool();
@@ -301,6 +302,10 @@ function queueRender() {
 const nearBottom = () => list.scrollHeight - list.scrollTop - list.clientHeight < 140;
 const sortedMessages = () => [...messages.values()].sort((a, b) => a.at - b.at || a.seq - b.seq);
 
+function ytWatchHtml(text) {
+  const id = firstYt(text);
+  return id ? `<button type="button" class="yt-watch" data-ytw="${id}"><img src="https://i.ytimg.com/vi/${id}/default.jpg" alt="" loading="lazy">${ICON.play}<span>Regarder ensemble</span></button>` : '';
+}
 function msgHtml(m, first, reacts) {
   const u = who(m.pk, m);
   const gone = isDeleted(m);
@@ -335,7 +340,7 @@ function msgHtml(m, first, reacts) {
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
       <div class="content">
         ${first ? `<div class="head"><b class="name" data-pk="${m.pk}" style="color:${nameColor(u.c)}">${esc(u.n)}</b>${crown(u)}<time title="${dayFmt.format(m.at * 1000)}">${hm(m.at)}</time></div>` : ''}
-        ${body}${media}${m.aud && !gone ? voiceHtml(m) : ''}${m.status === 'failed' ? `<div class="retry-row">Pas envoyé · <button type="button" data-act="retry">↻ Réessayer</button> · <button type="button" data-act="discard">Effacer</button></div>` : ''}
+        ${body}${media}${!gone && text ? ytWatchHtml(text) : ''}${m.aud && !gone ? voiceHtml(m) : ''}${m.status === 'failed' ? `<div class="retry-row">Pas envoyé · <button type="button" data-act="retry">↻ Réessayer</button> · <button type="button" data-act="discard">Effacer</button></div>` : ''}
         ${chips}
       </div>
     </div>
@@ -447,7 +452,7 @@ function updateStatus() {
   $('statusDot').className = 'dot ' + (up > 0 ? 'ok' : loaded ? 'bad' : '');
   $('statusText').textContent = up > 0 ? `Connecté · ${up}/${RELAYS.length} relais` : loaded ? 'Hors ligne' : 'Connexion…';
 }
-const updateTitle = () => { document.title = (unread ? `(${unread}) ` : '') + 'Bavard — chat'; updateFavicon(); };
+const updateTitle = () => { if (!chatOn) return; document.title = (unread ? `(${unread}) ` : '') + 'Bavard — chat'; updateFavicon(); };
 // Pastille rouge avec le nombre de non-lus sur l'icône de l'onglet
 const FAVICON_BASE = document.getElementById('favicon')?.href || '';
 let favImg = null;
@@ -711,6 +716,8 @@ list.addEventListener('click', (e) => {
   if (act === 'vseek') { seekVoice(id, e); return; }
   const cb = e.target.closest('[data-call]');
   if (cb) { startCall(cb.dataset.call, !!cb.dataset.video); return; }
+  const yw = e.target.closest('[data-ytw]');
+  if (yw) { watchYt(yw.dataset.ytw); return; }
   if (act === 'retry') { const evt = outbox.get(id); if (evt) deliver(evt, !!messages.get(id)?.img); return; }
   if (act === 'discard') { messages.delete(id); outbox.delete(id); queueRender(); return; }
   const opt = e.target.closest('[data-vote]');
@@ -2531,7 +2538,7 @@ const micTrack = () => party?.mic?.getAudioTracks()[0] || null;
 
 // Une soirée est « en cours » tant que l'admin la diffuse (signalé dans sa présence)
 function partyLive(p) {
-  if (!p || p.end || now() - p.at > 12 * 3600 || !who(p.host).a) return false;
+  if (!p || p.end || now() - p.at > 12 * 3600 || (!p.yt && !who(p.host).a)) return false;
   if (p.host === pk) return party?.id === p.id;
   return now() - p.at < 90 || online.get(p.host)?.pt === p.id;
 }
@@ -2546,19 +2553,20 @@ function updatePartyBanner() {
   const key = `${live.id}|${live.title}|${who(live.host).n}`;
   if (b.dataset.k !== key) {
     b.dataset.k = key;
-    b.innerHTML = `<span class="pb-ic">🎬</span><span class="pb-t"><b>${esc(live.title)}</b><small>Soirée film de ${esc(who(live.host).n)} · en cours</small></span><button type="button" class="pb-go" data-party="${live.id}">Rejoindre</button>`;
+    b.innerHTML = `<span class="pb-ic">${live.yt ? '📺' : '🎬'}</span><span class="pb-t"><b>${esc(live.title)}</b><small>${live.yt ? 'YouTube ensemble' : 'Soirée film'} de ${esc(who(live.host).n)} · en cours</small></span><button type="button" class="pb-go" data-party="${live.id}">Rejoindre</button>`;
   }
   b.hidden = false;
 }
 function partyLogHtml(it) {
   const p = parties.get(it.s.party);
   const u = who(it.s.pk, { n: it.s.n });
-  if (!p || !u.a) return '';
+  if (!p || (!p.yt && !u.a)) return '';
   const A = `<b style="color:${nameColor(u.c)}">${esc(u.n)}</b>`, T = `« ${esc(p.title)} »`;
   const live = partyLive(p);
-  const txt = p.end ? `Soirée film ${T} de ${A}${p.end.dur ? ' · ' + fmtTime(p.end.dur) : ''}` : live ? `${A} a lancé une soirée film : ${T}` : `Soirée film ${T} de ${A}`;
+  const kind = p.yt ? 'YouTube ensemble' : 'Soirée film';
+  const txt = p.end ? `${kind} ${T} de ${A}${p.end.dur ? ' · ' + fmtTime(p.end.dur) : ''}` : live ? `${A} a lancé ${p.yt ? 'YouTube ensemble' : 'une soirée film'} : ${T}` : `${kind} ${T} de ${A}`;
   const btn = live && party?.id !== p.id && p.host !== pk ? `<button type="button" class="sys-btn" data-party="${p.id}">Rejoindre</button>` : '';
-  return `<div class="sys party${live ? ' live' : ''}"><span>🎬 ${txt}${btn}</span><time>${hm(it.at)}</time></div>`;
+  return `<div class="sys party${live ? ' live' : ''}"><span>${p.yt ? '📺' : '🎬'} ${txt}${btn}</span><time>${hm(it.at)}</time></div>`;
 }
 function onPartyAction(e, d) {
   if (!PARTY_RE.test(d.party || '')) return;
@@ -2568,10 +2576,11 @@ function onPartyAction(e, d) {
   if (d.type === 'party') {
     p.at = e.created_at;
     p.title = cleanTitle(d.title) || p.title;
+    if (typeof d.yt === 'string' && /^[\w-]{11}$/.test(d.yt)) p.yt = d.yt;
     const isNew = addAction({ id: e.id, at: e.created_at, pk: e.pubkey, type: 'party', n: cleanNick(d.n), party: d.party, title: p.title });
     if (isNew && loaded && e.pubkey !== pk && !p.end && now() - e.created_at < 90) {
       playSound();
-      toast(`🎬 ${who(e.pubkey, { n: cleanNick(d.n) }).n} lance une soirée film : ${p.title}`);
+      toast(`${p.yt ? '📺' : '🎬'} ${who(e.pubkey, { n: cleanNick(d.n) }).n} lance ${p.yt ? 'YouTube ensemble' : 'une soirée film'} : ${p.title}`);
     }
   } else {
     p.end = { at: e.created_at, dur: Math.max(0, Math.min(86400, Math.round(+d.dur || 0))) };
@@ -2937,19 +2946,299 @@ function finishToCall(L, id) {
   return true;
 }
 
-// --- lancer (admin) ---
-function openPartyModal() {
-  if (!isAdmin) { toast('Seuls les admins peuvent lancer une soirée film'); return; }
-  if (party) { openPartyScreen(); return; }
+// ---------- YouTube ensemble : chacun lit la vidéo chez soi, calée sur une horloge commune ----------
+// L'état (lecture, position, heure de départ) vient de la personne qui a lancé ; chaque lecteur le suit.
+const YT_ID = /^[\w-]{11}$/;
+function ytId(s) {
+  s = String(s || '').trim();
+  if (YT_ID.test(s)) return s;
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s);
+    const h = u.hostname.replace(/^(www|m|music)\./, '');
+    let id = '';
+    if (h === 'youtu.be') id = u.pathname.slice(1, 12);
+    else if (h === 'youtube.com' || h === 'youtube-nocookie.com') id = u.searchParams.get('v') || (u.pathname.match(/^\/(?:shorts|embed|live|v)\/([\w-]{11})/) || [])[1] || '';
+    return YT_ID.test(id) ? id : '';
+  } catch { return ''; }
+}
+function ytStartOf(s) {
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s);
+    const t = u.searchParams.get('t') || u.searchParams.get('start') || '';
+    const m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+    return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+  } catch { return 0; }
+}
+function firstYt(text) {
+  if (!/youtu/i.test(text)) return '';
+  for (const m of String(text).matchAll(/(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\/[^\s<>"']+/gi)) { const id = ytId(m[0]); if (id) return id; }
+  return '';
+}
+async function ytFetchTitle(vid) {
+  try {
+    const r = await Promise.race([fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + vid)}`), new Promise((_, rej) => setTimeout(rej, 3000))]);
+    return r.ok ? cleanTitle((await r.json()).title) : '';
+  } catch { return ''; }
+}
+let ytApi = null;
+function loadYT() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (!ytApi) {
+    ytApi = new Promise((res, rej) => {
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { try { prev?.(); } catch {} res(window.YT); };
+      const s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      s.onerror = () => { ytApi = null; rej(new Error('yt')); };
+      document.head.append(s);
+    });
+  }
+  return ytApi;
+}
+// Heure commune = heure de la personne qui a lancé (les autres mesurent l'écart avec leur horloge)
+const hnow = () => Date.now() + (party?.role === 'viewer' ? party.off || 0 : 0);
+const ytPosAt = (ys, T) => (ys.playing ? ys.t + Math.max(0, T - ys.at) / 1000 : ys.t);
+async function ytMount(P) {
+  const YT = await loadYT();
+  if (party !== P) return;
+  $('pvYTBox').innerHTML = '<div id="pvYT"></div>';
+  P.loadedVid = P.ys.vid;
+  await new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('timeout')), 20000);
+    P.yp = new YT.Player('pvYT', {
+      host: 'https://www.youtube.com',
+      videoId: P.ys.vid,
+      width: '100%',
+      height: '100%',
+      playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, modestbranding: 1, start: Math.floor(P.ys.t || 0), origin: location.origin },
+      events: {
+        onReady: () => { clearTimeout(t); P.ypReady = true; try { P.yp.setVolume(Math.round((P.vol ?? 1) * 100)); } catch {} res(); },
+        onStateChange: (e) => onYtState(P, e.data),
+        onError: (e) => onYtError(P, e.data),
+      },
+    });
+  });
+}
+function onYtState(P, s) {
+  if (party !== P) return;
+  if (s === 1 && P.needTap) { P.needTap = false; renderParty(); }
+  // Fin de la vidéo chez la personne qui a lancé : tout le monde s'arrête
+  if (s === 0 && P.role === 'host' && P.ys.playing) {
+    const dur = P.yp.getDuration?.() || P.ys.t;
+    P.ys = { vid: P.ys.vid, playing: false, t: dur, at: Date.now() };
+    P.playing = false;
+    broadcastSt('ended', pk);
+    flashParty('ended', pk);
+    renderParty();
+  }
+}
+function onYtError(P, code) {
+  if (party !== P) return;
+  toast(code === 101 || code === 150 ? 'Cette vidéo ne peut pas être regardée ici (bloquée par YouTube)' : code === 100 ? 'Vidéo introuvable ou privée' : 'Erreur de lecture YouTube');
+}
+// Chaque lecteur (y compris celui de la personne qui a lancé) suit l'état commun
+function ytSync(P) {
+  const y = P.yp;
+  if (!P.ypReady || !y?.getPlayerState || !P.ys?.vid) return;
+  const ys = P.ys, T = hnow();
+  const target = ytPosAt(ys, T);
+  if (P.loadedVid !== ys.vid) { P.loadedVid = ys.vid; P.cuedAt = target; y.cueVideoById({ videoId: ys.vid, startSeconds: target }); return; }
+  const st = y.getPlayerState(), cur = y.getCurrentTime() || 0;
+  if (P.role === 'host' && P.title === 'Vidéo YouTube') { const tt = cleanTitle(y.getVideoData?.().title); if (tt) { P.title = tt; broadcastSt(); renderParty(); } }
+  if (!ys.playing) {
+    clearTimeout(P.ytGo);
+    if (st === 1 || st === 3) y.pauseVideo();
+    if (Math.abs(cur - target) > 0.25) {
+      // Pas encore lancée : on la « prépare » au bon endroit sans la démarrer
+      if (st === 5 || st === -1) { if (Math.abs((P.cuedAt ?? -1) - target) > 0.25) { P.cuedAt = target; y.cueVideoById({ videoId: ys.vid, startSeconds: target }); } }
+      else y.seekTo(target, true);
+    }
+    return;
+  }
+  // Départ programmé : tout le monde se cale au même point et démarre au même instant
+  if (T < ys.at) {
+    if (st === 1) y.pauseVideo();
+    if (Math.abs(cur - ys.t) > 0.25 && st !== 5 && st !== -1) y.seekTo(ys.t, true);
+    clearTimeout(P.ytGo);
+    P.ytGo = setTimeout(() => { if (party === P && P.ys === ys) { if (Math.abs(y.getCurrentTime() - ys.t) > 0.3) y.seekTo(ys.t, true); y.playVideo(); } }, ys.at - T);
+    return;
+  }
+  const dur = y.getDuration?.() || 0;
+  if (st === 0 || (dur && target >= dur - 0.3)) return;
+  if (st !== 1 && st !== 3) {
+    if (!P.playAsk || Date.now() - P.playAsk > 1500) {
+      y.seekTo(target + (P.lead || 0.15), true);
+      y.playVideo();
+      P.playAsk = P.playAsk || Date.now();
+    }
+    // Le navigateur bloque la lecture automatique : il faut toucher la vidéo une fois
+    if (P.playAsk && Date.now() - P.playAsk > 3000 && !P.needTap) { P.needTap = true; renderParty(); }
+    return;
+  }
+  P.playAsk = 0;
+  if (st === 3) return;
+  const err = cur - target;
+  // Après un recalage, on apprend combien de temps YouTube met à repartir
+  if (P.measureAt && Date.now() > P.measureAt) { P.lead = Math.max(0, Math.min(1.5, (P.lead || 0.15) - err * 0.7)); P.measureAt = 0; }
+  if (Math.abs(err) > 0.3 && Date.now() - (P.lastSeek || 0) > 2000) {
+    P.lastSeek = Date.now();
+    P.measureAt = Date.now() + 1200;
+    y.seekTo(target + (err < 0 ? (P.lead || 0.15) : 0), true);
+  }
+}
+// Pause = tout le monde revient au plus en retard (3 s maximum)
+function ytPauseAt(P, cur, T) {
+  let x = cur;
+  const mine = P.yp?.getCurrentTime?.();
+  if (Number.isFinite(mine) && mine > 0) x = Math.min(x, mine);
+  for (const L of P.links.values()) if (L.pos && T - L.pos.T < 3000) x = Math.min(x, L.pos.p + (T - L.pos.T) / 1000);
+  return Math.max(0, cur - 3, x);
+}
+function hostYt(a, by = pk, t = NaN, v = '') {
+  const P = party;
+  if (P?.role !== 'host' || P.kind !== 'yt') return;
+  const T = Date.now(), ys = P.ys, cur = ytPosAt(ys, T);
+  const dur = P.yp?.getDuration?.() || 0;
+  if (a === 'play') {
+    if (ys.playing) return;
+    P.ys = { vid: ys.vid, playing: true, t: dur && ys.t >= dur - 0.5 ? 0 : ys.t, at: T + 700 };
+    P.started = true;
+  } else if (a === 'pause') {
+    if (!ys.playing) return;
+    P.ys = { vid: ys.vid, playing: false, t: ytPauseAt(P, cur, T), at: T };
+  } else if (a === 'seek' && Number.isFinite(t)) {
+    P.ys = { vid: ys.vid, playing: ys.playing, t: Math.max(0, dur ? Math.min(t, dur - 0.5) : t), at: T + (ys.playing ? 700 : 0) };
+  } else if (a === 'video' && YT_ID.test(v || '') && v !== ys.vid) {
+    P.ys = { vid: v, playing: false, t: 0, at: T };
+    P.started = false;
+    P.title = 'Vidéo YouTube';
+    ytFetchTitle(v).then((tt) => { if (party === P && P.ys.vid === v && tt) { P.title = tt; broadcastSt(); renderParty(); } });
+  } else return;
+  P.playing = P.ys.playing;
+  broadcastSt(a, by);
+  flashParty(a, by);
+  renderParty();
+  ytSync(P);
+}
+function ysMsg(a, by) {
+  const P = party;
+  return { k: 'ys', vid: P.ys.vid, playing: !!P.ys.playing, t: +P.ys.t.toFixed(3), at: P.ys.at, title: P.title, a: a || '', by: by || '', n: P.n };
+}
+function onYs(d) {
+  const P = party;
+  if (!YT_ID.test(d.vid || '') || !Number.isFinite(+d.t) || !Number.isFinite(+d.at)) return;
+  P.ys = { vid: d.vid, playing: !!d.playing, t: +d.t, at: +d.at };
+  if (typeof d.title === 'string' && d.title) P.title = cleanTitle(d.title);
+  P.playing = P.ys.playing;
+  P.started = d.a === 'video' ? false : P.started || P.ys.playing || P.ys.t > 0.5;
+  if (!P.gotSt) { P.gotSt = true; P.lastN = d.n; }
+  else if (d.a && d.n !== P.lastN) { P.lastN = d.n; flashParty(d.a, d.by); }
+  renderParty();
+  ytSync(P);
+}
+// Écart d'horloge avec la personne qui a lancé (on garde la mesure au trajet le plus court)
+function ytPing(L) { if (L?.up) linkSend(L, { k: 'ping', c: Date.now() }); }
+function onPong(P, d) {
+  const n = Date.now(), rtt = n - +d.c;
+  if (!(rtt >= 0 && rtt < 5000) || !Number.isFinite(+d.h)) return;
+  if (P.bestRtt === undefined || rtt <= P.bestRtt * 1.3 || n - (P.offAt || 0) > 60000) {
+    P.bestRtt = Math.min(P.bestRtt ?? rtt, rtt);
+    P.off = +d.h + rtt / 2 - n;
+    P.offAt = n;
+  }
+}
+function ytReportPos(P) {
+  const L = P.links.get(P.host);
+  const y = P.yp;
+  if (!L?.up || !P.ypReady || !P.ys?.playing || y.getPlayerState?.() !== 1) return;
+  linkSend(L, { k: 'pos', p: +y.getCurrentTime().toFixed(3), T: hnow() });
+}
+async function startYtParty(vid, start = 0) {
+  if (!YT_ID.test(vid)) return;
+  if (party) { if (party.kind === 'yt') { partyCmd('video', NaN, vid); openPartyScreen(); } else toast('Termine d’abord la soirée film'); return; }
   if (call) { toast('Raccroche d’abord'); return; }
   if (!profile.nick) { openProfile(); return; }
+  if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) { toast('Ça ne marche pas sur ce navigateur'); return; }
+  $('partyModal').hidden = true;
+  unlockAudio();
+  if (rec.state !== 'idle') recStop(false);
+  vp.audio.pause();
+  const id = toHex(crypto.getRandomValues(new Uint8Array(8)));
+  const P = party = newParty({ id, host: pk, title: 'Vidéo YouTube', role: 'host', kind: 'yt' });
+  P.ys = { vid, playing: false, t: Math.max(0, +start || 0), at: Date.now() };
+  showParty();
+  setBusy('Chargement de YouTube…');
+  const [ok, title] = await Promise.all([ytMount(P).then(() => true, () => false), ytFetchTitle(vid)]);
+  if (party !== P) return;
+  if (!ok) { leaveParty(); toast('YouTube ne se charge pas (réseau ?)'); return; }
+  P.title = title || cleanTitle(P.yp.getVideoData?.().title) || 'Vidéo YouTube';
+  try { P.mic = await getMic(); } catch { toast('Micro refusé : tu peux regarder sans parler'); }
+  if (party !== P) { P.mic?.getTracks().forEach((t) => t.stop()); return; }
+  setMyMeter();
+  const evt = sign(KIND_ACTION, { type: 'party', party: id, title: P.title, n: profile.nick, yt: vid });
+  parties.set(id, { id, host: pk, title: P.title, at: evt.created_at, end: 0, yt: vid });
+  addAction({ id: evt.id, at: evt.created_at, pk, type: 'party', n: profile.nick, party: id, title: P.title });
+  publish(evt).then(() => notifyOthers(evt)).catch(() => toast('Annonce non envoyée (réseau ?)'));
+  sendPresence();
+  P.busy = '';
+  P.loop = setInterval(partyTick, 200);
+  setMediaSession(true);
+  renderParty();
+  updatePartyBanner();
+}
+function watchYt(vid) {
+  if (party?.kind === 'yt') { partyCmd('video', NaN, vid); openPartyScreen(); return; }
+  startYtParty(vid);
+}
+// Lien YouTube collé dans la fenêtre « Regarder ensemble »
+$('ytUrl').addEventListener('input', () => {
+  const id = ytId($('ytUrl').value);
+  $('ytGo').disabled = !id;
+  const pv = $('ytPrev');
+  if (!id) { pv.hidden = true; pv.dataset.id = ''; return; }
+  if (pv.dataset.id === id) return;
+  pv.dataset.id = id;
+  pv.innerHTML = `<img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt=""><span>Vidéo YouTube</span>`;
+  pv.hidden = false;
+  ytFetchTitle(id).then((t) => { if (t && pv.dataset.id === id) pv.querySelector('span').textContent = t; });
+});
+$('ytForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = $('ytUrl').value, id = ytId(v);
+  if (!id) return;
+  $('partyModal').hidden = true;
+  if ($('partyModal').dataset.change) { partyCmd('video', NaN, id); return; }
+  startYtParty(id, ytStartOf(v));
+});
+$('partyTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-ptab]'); if (b) setPartyTab(b.dataset.ptab); });
+function setPartyTab(t) {
+  for (const b of $('partyTabs').children) b.classList.toggle('on', b.dataset.ptab === t);
+  $('ytForm').hidden = t !== 'yt';
+  $('partyForm').hidden = t !== 'file';
+}
+for (const b of document.querySelectorAll('[data-pclose]')) b.addEventListener('click', () => { $('partyModal').hidden = true; });
+
+// --- lancer (admin) ---
+function openPartyModal(change = false) {
+  if (party && !change) { openPartyScreen(); return; }
+  if (call) { toast('Raccroche d’abord'); return; }
+  if (!profile.nick) { openProfile(); return; }
+  $('partyModal').dataset.change = change ? '1' : '';
+  $('ytUrl').value = '';
+  $('ytPrev').hidden = true;
+  $('ytPrev').dataset.id = '';
+  $('ytGo').disabled = true;
+  $('ytGo').textContent = change ? 'Mettre cette vidéo' : 'Lancer';
+  $('partyTabs').hidden = change || !isAdmin;
+  setPartyTab('yt');
+  setTimeout(() => $('ytUrl').focus(), 60);
   $('partyFile').value = '';
   $('partyTitle').value = '';
   $('partyGo').disabled = true;
   $('partyFileName').textContent = '📂 Choisir une vidéo (.mp4…)';
   $('partyModal').hidden = false;
 }
-$('partyBtn').addEventListener('click', openPartyModal);
+$('partyBtn').addEventListener('click', () => openPartyModal(false));
 $('partyCancel').addEventListener('click', () => { $('partyModal').hidden = true; });
 $('partyModal').addEventListener('click', (e) => { if (e.target === $('partyModal')) $('partyModal').hidden = true; });
 // « Game.Of.Thrones.S06E01.MULTi.[1080p].BluRay.x264-PopHD.mkv » -> « Game Of Thrones S06E01 »
@@ -3040,7 +3329,7 @@ async function changeEpisode(file) {
   setMediaSession(true);
   renderParty();
 }
-$('pvEp').addEventListener('click', () => { $('pvEpFile').value = ''; $('pvEpFile').click(); });
+$('pvEp').addEventListener('click', () => { if (party?.kind === 'yt') { openPartyModal(true); return; } $('pvEpFile').value = ''; $('pvEpFile').click(); });
 $('pvEpFile').addEventListener('change', () => changeEpisode($('pvEpFile').files[0]));
 
 // --- commandes : tout le monde peut mettre pause / reprendre / avancer, l'admin applique et diffuse ---
@@ -3082,17 +3371,18 @@ async function playSource(P) {
   if (P.busy) { P.busy = ''; renderParty(); }
   if (P.playing) pvSrc.play().catch(() => {});
 }
-function partyCmd(a, t) {
+function partyCmd(a, t, v) {
   const P = party;
   if (!P) return;
-  if (P.role === 'host') { hostCmd(a, pk, t); return; }
+  if (P.role === 'host') { if (P.kind === 'yt') hostYt(a, pk, t, v); else hostCmd(a, pk, t); return; }
   const L = P.links.get(P.host);
   if (!L?.up) return;
-  linkSend(L, { k: 'cmd', a, t: Number.isFinite(t) ? +t.toFixed(3) : undefined });
+  linkSend(L, { k: 'cmd', a, t: Number.isFinite(t) ? +t.toFixed(3) : undefined, v });
 }
 const togglePlay = () => partyCmd(partyPos().playing ? 'pause' : 'play');
 function stMsg(a, by) {
   const P = party;
+  if (P.kind === 'yt') return ysMsg(a, by);
   return { k: 'st', playing: !!P.playing, t: +(pvSrc.currentTime || 0).toFixed(3), dur: pvSrc.duration || 0, title: P.title, a: a || '', by: by || '', n: P.n, sub: P.subText || '' };
 }
 function broadcastSt(a, by) {
@@ -3118,6 +3408,10 @@ function onPartySt(d) {
 function partyPos() {
   const P = party;
   if (!P) return { t: 0, dur: 0, playing: false };
+  if (P.kind === 'yt') {
+    const y = P.ypReady ? P.yp : null;
+    return { t: y?.getCurrentTime?.() ?? (P.ys ? ytPosAt(P.ys, hnow()) : 0), dur: y?.getDuration?.() || 0, playing: !!P.ys?.playing };
+  }
   if (P.role === 'host') return { t: pvMain.currentTime || 0, dur: pvSrc.duration || 0, playing: P.playing };
   const s = P.st;
   const t = s.playing ? s.t + (Date.now() - s.at) / 1000 - (P.lat || 0.3) : s.t;
@@ -3127,6 +3421,13 @@ function partyTick() {
   const P = party;
   if (!P) return;
   P.tick = (P.tick || 0) + 1;
+  if (P.kind === 'yt') {
+    ytSync(P);
+    if (P.role === 'host') { if (P.tick % 8 === 0) broadcastSt(); }
+    else { if (P.tick % 5 === 0) ytReportPos(P); if (P.tick % 50 === 0) ytPing(P.links.get(P.host)); }
+    updatePartyTime();
+    return;
+  }
   if (P.role === 'host') {
     followSource(P);
     P.audio?.sync();
@@ -3222,6 +3523,7 @@ async function linkPC(L) {
     L.timers.forEach(clearTimeout);
     linkSend(L, myState());
     if (P.role === 'host') { linkSend(L, stMsg()); sendRoster(); }
+    else if (P.kind === 'yt' && L.pk === P.host) for (const ms of [0, 300, 700, 1500]) setTimeout(() => ytPing(L), ms);
     if (P.role === 'host' || L.pk !== P.host) toast(`🍿 ${who(L.pk).n} a rejoint la soirée`);
     renderParty();
   };
@@ -3328,7 +3630,7 @@ async function onPartySignal(from, d) {
     if (P?.role !== 'host' || P.id !== d.p) { signal(from, { t: 'pno', p: d.p }); return; }
     const old = P.links.get(from);
     if (old) dropLink(old, false, true);
-    const L = newLink(from, true, true);
+    const L = newLink(from, true, P.kind !== 'yt');
     try { await linkOffer(L); } catch { dropLink(L, true, true); }
     return;
   }
@@ -3338,7 +3640,7 @@ async function onPartySignal(from, d) {
     if (P.role === 'host') return;
     const old = P.links.get(from);
     if (old) dropLink(old, false, true);
-    const L = newLink(from, false, from === P.host);
+    const L = newLink(from, false, from === P.host && P.kind !== 'yt');
     try { await linkAnswer(L, d.sdp, d.mids); } catch { dropLink(L, true); }
   } else if (d.t === 'panswer' && typeof d.sdp === 'string') {
     const L = P.links.get(from);
@@ -3380,7 +3682,12 @@ function onLinkMsg(L, raw) {
   else if (d.k === 're' && PARTY_REACTS.includes(d.e)) floatReact(d.e);
   else if (d.k === 'st' && P.role === 'viewer' && L.pk === P.host) onPartySt(d);
   else if (d.k === 'roster' && P.role === 'viewer' && L.pk === P.host && Array.isArray(d.list)) onRoster(d.list);
+  else if (d.k === 'cmd' && P.role === 'host' && P.kind === 'yt' && ['play', 'pause', 'seek', 'video'].includes(d.a)) hostYt(d.a, L.pk, +d.t, typeof d.v === 'string' ? d.v : '');
   else if (d.k === 'cmd' && P.role === 'host' && ['play', 'pause', 'seek'].includes(d.a)) hostCmd(d.a, L.pk, +d.t);
+  else if (d.k === 'ys' && P.role === 'viewer' && L.pk === P.host && P.kind === 'yt') onYs(d);
+  else if (d.k === 'pos' && P.role === 'host' && Number.isFinite(+d.p) && Number.isFinite(+d.T)) L.pos = { p: +d.p, T: +d.T };
+  else if (d.k === 'ping' && P.role === 'host') linkSend(L, { k: 'pong', c: d.c, h: Date.now() });
+  else if (d.k === 'pong' && P.role === 'viewer' && L.pk === P.host) onPong(P, d);
   else if (d.k === 'lat' && P.role === 'host') { L.lat = Math.max(0.03, Math.min(2.5, (+d.d || 0) / 1000)); updateD(); }
   else if (d.k === 'end' && L.pk === P.host) leaveParty('La soirée film est terminée 🍿');
   else if (d.k === 'sub' && L.pk === P.host) showSub(typeof d.x === 'string' ? d.x : '');
@@ -3423,10 +3730,15 @@ async function joinParty(id) {
   unlockAudio();
   if (rec.state !== 'idle') recStop(false);
   vp.audio.pause();
-  const P = party = newParty({ id, host: p.host, title: p.title, role: 'viewer' });
-  // Débloque la lecture du son sur iPhone (doit se faire pendant le clic)
-  pvMain.muted = false;
-  pvMain.play().catch(() => {});
+  const P = party = newParty({ id, host: p.host, title: p.title, role: 'viewer', kind: p.yt ? 'yt' : 'film' });
+  if (p.yt) {
+    P.ys = { vid: p.yt, playing: false, t: 0, at: 0 };
+    ytMount(P).catch(() => { if (party === P) toast('YouTube ne se charge pas (réseau ?)'); });
+  } else {
+    // Débloque la lecture du son sur iPhone (doit se faire pendant le clic)
+    pvMain.muted = false;
+    pvMain.play().catch(() => {});
+  }
   showParty();
   renderParty();
   iceServers();
@@ -3472,6 +3784,9 @@ function leaveParty(msg) {
   pvMain.muted = false;
   if (P.dest && movieNode) { try { movieNode.disconnect(P.dest); } catch {} }
   for (const el of [pvSrc, pvMain]) { el.pause(); el.playbackRate = 1; el.srcObject = null; el.removeAttribute('src'); el.load(); }
+  clearTimeout(P.ytGo);
+  try { P.yp?.destroy?.(); } catch {}
+  $('pvYTBox').innerHTML = '';
   if (P.url) URL.revokeObjectURL(P.url);
   if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -3551,7 +3866,11 @@ function renderParty() {
   const n = [...P.links.values()].filter((L) => L.up).length;
   const viewers = P.role === 'host' ? n : Math.max(0, n - 1) + 1;
   $('pvTitle').textContent = P.title;
-  $('pvSub').textContent = P.role === 'host' ? `Tu diffuses · ${n} spectateur${n > 1 ? 's' : ''}` : `Soirée de ${hostU.n} · ${viewers} spectateur${viewers > 1 ? 's' : ''}`;
+  const yt = P.kind === 'yt';
+  $('partyScreen').classList.toggle('yt', yt);
+  $('partyScreen').classList.toggle('tap', !!P.needTap);
+  $('pvSub').textContent = yt ? (P.role === 'host' ? `📺 YouTube · ${n} avec toi` : `📺 YouTube avec ${hostU.n} · ${viewers + 1} en tout`)
+    : P.role === 'host' ? `Tu diffuses · ${n} spectateur${n > 1 ? 's' : ''}` : `Soirée de ${hostU.n} · ${viewers} spectateur${viewers > 1 ? 's' : ''}`;
   const pos = partyPos();
   const muted = P.muted || !micTrack();
   $('pvMic').innerHTML = muted ? ICON.micOff : ICON.mic;
@@ -3560,15 +3879,17 @@ function renderParty() {
   $('pvCam').innerHTML = P.cam ? ICON.video : ICON.videoOff;
   $('pvCam').classList.toggle('lit', !!P.cam);
   $('pvFlip').hidden = !(P.cam && camCount > 1);
-  $('pvEp').hidden = P.role !== 'host';
-  $('pvTracks').hidden = P.role !== 'host';
+  $('pvEp').hidden = P.role !== 'host' && !yt;
+  $('pvEp').title = yt ? 'Mettre une autre vidéo' : 'Changer d’épisode';
+  $('pvTracks').hidden = P.role !== 'host' || yt;
   $('pvLeave').textContent = P.role === 'host' ? 'Terminer' : 'Quitter';
-  $('pvPip').hidden = !document.pictureInPictureEnabled;
+  $('pvPip').hidden = yt || !document.pictureInPictureEnabled;
   // Message au centre de l'écran
   let wait = '';
   const hostLink = P.links.get(P.host);
   if (P.role === 'viewer' && !hostLink?.up) wait = 'Connexion à la soirée…';
-  else if (P.role === 'viewer' && P.needTap) wait = '🔊 Touche l’écran pour lancer le son';
+  else if (P.needTap) wait = yt ? '▶ Touche la vidéo une fois pour la lancer' : '🔊 Touche l’écran pour lancer le son';
+  else if (yt && !P.started && !pos.playing) wait = P.role === 'host' ? (n ? `${n} personne${n > 1 ? 's' : ''} avec toi · appuie sur ▶ pour lancer` : 'Appuie sur ▶ pour lancer la vidéo chez tout le monde') : `${hostU.n} va lancer la vidéo…`;
   else if (!P.started && !pos.playing) wait = P.role === 'host' ? (n ? `${n} personne${n > 1 ? 's' : ''} prête${n > 1 ? 's' : ''} · appuie sur ▶ pour lancer` : 'En attente des spectateurs… appuie sur ▶ quand tout le monde est là') : `${hostU.n} va lancer le film…`;
   setPartyWait(P.busy || wait);
   renderPeople();
@@ -3633,7 +3954,8 @@ function renderPeople() {
 function setSpeaking(p, on) { $('pvPeople').querySelector(`[data-tile="${p}"]`)?.classList.toggle('speaking', on); }
 function flashParty(a, by) {
   const name = by === pk ? 'Tu as' : `${who(by).n} a`;
-  const txt = { play: `${name} lancé le film`, pause: `${name} mis pause`, seek: `${name} déplacé le film`, ep: 'Nouvel épisode 🍿', ended: 'Fin 🍿' }[a];
+  const what = party?.kind === 'yt' ? 'la vidéo' : 'le film';
+  const txt = { play: `${name} lancé ${what}`, pause: `${name} mis pause`, seek: `${name} déplacé ${what}`, ep: 'Nouvel épisode 🍿', ended: 'Fin 🍿', video: `${name} mis une autre vidéo` }[a];
   if (!txt) return;
   const f = $('pvFlash');
   f.querySelector('i').innerHTML = a === 'pause' ? ICON.pause : a === 'play' ? ICON.play : a === 'seek' ? ICON.fwd : '🎬';
@@ -3674,7 +3996,7 @@ $('partyScreen').addEventListener('pointerdown', (e) => {
   if (party.min) { e.preventDefault(); openPartyScreen(); return; }
   const wasIdle = $('partyScreen').classList.contains('idle');
   pvWake();
-  if (party.needTap) { pvMain.play().then(() => { party.needTap = false; renderParty(); }).catch(() => {}); return; }
+  if (party.needTap) { if (party.kind !== 'yt') pvMain.play().then(() => { party.needTap = false; renderParty(); }).catch(() => {}); return; }
   // Toucher la vidéo : affiche les contrôles (et sur ordi, un clic met pause)
   if (e.target.closest('#pvStage') && !wasIdle && e.pointerType === 'mouse' && e.button === 0) togglePlay();
 });
@@ -3704,7 +4026,7 @@ $('pvSeek').addEventListener('change', () => {
 $('pvVol').addEventListener('input', () => {
   const v = +$('pvVol').value;
   pvMain.volume = v;
-  if (party) { party.vol = v; party.audio?.setVol(v); }
+  if (party) { party.vol = v; party.audio?.setVol(v); try { party.yp?.setVolume?.(Math.round(v * 100)); } catch {} }
   store.set('bavard.pvol', String(v));
 });
 $('pvMin').addEventListener('click', (e) => {
@@ -3917,11 +4239,20 @@ $('galleryModal').addEventListener('click', (e) => {
 
 // ---------- mot de passe (redemandé à chaque ouverture / rechargement) ----------
 async function sha256(s) { return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))); }
+// Faux site de révisions, affiché à la place du chat (même adresse, même style) : rien du chat n'est chargé
+function showDecoy() {
+  document.title = 'Bavard — révisions';
+  const fav = $('favicon');
+  if (fav) fav.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>";
+  document.body.innerHTML = '<iframe src="cours.html" title="Révisions" style="position:fixed;inset:0;width:100%;height:100%;border:0;display:block"></iframe>';
+}
 function startChat(h) {
+  chatOn = true;
+  updateTitle();
   isAdmin = h === ADMIN_HASH;
   $('adminBadge').hidden = !isAdmin;
   $('exportBtn').hidden = !isAdmin;
-  $('partyBtn').hidden = !isAdmin;
+  $('partyBtn').hidden = false;
   connect();
   initPush();
   if (profile.nick) { sendPresence(); sendProfile(); } else openProfile();
@@ -3933,6 +4264,8 @@ function startChat(h) {
   $('gateForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if ($('gateInput').disabled) return;
+    // Code « leurre » : on part sur un faux site de notes de cours (sans retour possible vers le chat)
+    if (['1234', '0000'].includes($('gateInput').value.trim())) { showDecoy(); return; }
     const h = await sha256($('gateInput').value.toLowerCase().replace(/\s+/g, ''));
     if (h === PASS_HASH || h === ADMIN_HASH) {
       $('gate').hidden = true;

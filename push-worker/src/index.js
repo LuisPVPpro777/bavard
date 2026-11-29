@@ -220,7 +220,7 @@ export default {
         call: d.v ? { title: '📹 Appel vidéo', body: `${nick} t'appelle en vidéo… Ouvre Bavard pour répondre`, call: true }
           : { title: '📞 Appel vocal', body: `${nick} t'appelle… Ouvre Bavard pour répondre`, call: true },
         callend: { title: d.v ? '📵 Appel vidéo manqué' : '📵 Appel manqué', body: `Appel manqué de ${nick}` },
-        party: { title: '🎬 Soirée film', body: `${nick} lance « ${String(d.title || 'un film').slice(0, 80)} » — viens regarder !` },
+        party: { title: d.yt ? '📺 YouTube ensemble' : '🎬 Soirée film', body: `${nick} lance « ${String(d.title || (d.yt ? 'une vidéo' : 'un film')).slice(0, 80)} » — viens regarder !` },
       };
       if (isAction && (!ACTIONS[d.type] || (d.type === 'callend' && d.st !== 'missed'))) return json(req, { error: 'action' }, 400);
       const payload = isAction ? JSON.stringify({ ...ACTIONS[d.type], url: SITE, id: e.id }) : JSON.stringify({
