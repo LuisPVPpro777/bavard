@@ -145,19 +145,22 @@ let msgSeq = 0;               // ordre d'arrivée (départage les messages de la
 
 // Qui est cette personne ? (profil le plus récent, sinon infos du message)
 function who(p, snap) {
-  if (p === pk) return { n: profile.nick || 'moi', c: profile.color, e: profile.emoji, img: profile.img, a: isAdmin, f: profile.font, fr: profile.frame };
+  if (p === pk) return { pk: p, n: profile.nick || 'moi', c: profile.color, e: profile.emoji, img: profile.img, a: isAdmin, f: profile.font, fr: profile.frame };
   const pr = profiles.get(p);
   const c = validColor(pr?.c) ? pr.c : validColor(snap?.c) ? snap.c : `hsl(${hue(p)} 65% 62%)`;
-  return { n: pr?.n || snap?.n || 'anonyme', c, e: pr ? pr.e : snap?.e || '', img: pr?.img || '', a: !!(pr ? pr.a : snap?.a),
+  return { pk: p, n: pr?.n || snap?.n || 'anonyme', c, e: pr ? pr.e : snap?.e || '', img: pr?.img || '', a: !!(pr ? pr.a : snap?.a),
     f: validFont(pr ? pr.f : snap?.f), fr: validFrame(pr ? pr.fr : snap?.fr) };
 }
 function avatarHtml(u, size = '') {
   const e = u.e;
-  const inner = u.img ? `<img class="avatar ${size}" src="${u.img}" alt="">`
-    : `<div class="avatar ${size}${e ? ' emoji' : ''}" style="background:${u.c}">${esc(e || (u.n || '?')[0])}</div>`;
+  const tiny = size === 'xs' || size === 'xs2';
+  // data-pk : un clic sur l'avatar ouvre la fiche de la personne
+  const who = u.pk && !tiny && size !== 'xxl' ? ` data-pk="${u.pk}" title="Voir le profil de ${esc(u.n)}"` : '';
+  const inner = u.img ? `<img class="avatar ${size}" src="${u.img}" alt=""${u.fr ? '' : who}>`
+    : `<div class="avatar ${size}${e ? ' emoji' : ''}" style="background:${u.c}"${u.fr ? '' : who}>${esc(e || (u.n || '?')[0])}</div>`;
   // Contour décoratif (pas sur les toutes petites pastilles)
-  if (!u.fr || size === 'xs' || size === 'xs2') return inner;
-  return `<span class="av-frame fr-${u.fr} ${size || 'md'}" style="--c:${u.c}">${inner}<i class="fx"></i></span>`;
+  if (!u.fr || tiny) return inner;
+  return `<span class="av-frame fr-${u.fr} ${size || 'md'}" style="--c:${u.c}"${who}>${inner}<i class="fx"></i></span>`;
 }
 // Couleur de nom lisible : éclaircit (thème sombre) ou fonce (thème clair) si besoin
 function nameColor(c) {
@@ -285,7 +288,7 @@ function msgHtml(m, first, reacts) {
     <div class="row">
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
       <div class="content">
-        ${first ? `<div class="head"><b class="name" style="color:${nameColor(u.c)}">${esc(u.n)}</b>${crown(u)}<time title="${dayFmt.format(m.at * 1000)}">${hm(m.at)}</time></div>` : ''}
+        ${first ? `<div class="head"><b class="name" data-pk="${m.pk}" style="color:${nameColor(u.c)}">${esc(u.n)}</b>${crown(u)}<time title="${dayFmt.format(m.at * 1000)}">${hm(m.at)}</time></div>` : ''}
         ${body}${media}
         ${chips}
       </div>
@@ -367,7 +370,7 @@ function renderMembers() {
   const nOn = rows.filter((r) => r.on).length;
   $('onlineCount').textContent = nOn;
   $('memberCount').textContent = rows.length;
-  const li = (r) => `<li class="${r.on ? '' : 'off'}">${avatarHtml(r.u, 'sm')}<span class="m-name" style="color:${nameColor(r.u.c)}">${esc(r.u.n)} ${crown(r.u)}${r.p === pk ? ' <span class="you">(toi)</span>' : ''}</span><i class="st"></i></li>`;
+  const li = (r) => `<li class="${r.on ? '' : 'off'}" data-pk="${r.p}">${avatarHtml(r.u, 'sm')}<span class="m-name" style="color:${nameColor(r.u.c)}">${esc(r.u.n)} ${crown(r.u)}${r.p === pk ? ' <span class="you">(toi)</span>' : ''}</span><i class="st"></i></li>`;
   const on = rows.filter((r) => r.on), off = rows.filter((r) => !r.on);
   $('memberList').innerHTML = `<li class="sep">En ligne — ${on.length}</li>${on.map(li).join('')}`
     + (off.length ? `<li class="sep">Hors ligne — ${off.length}</li>${off.slice(0, 50).map(li).join('')}` : '');
@@ -601,6 +604,8 @@ list.addEventListener('click', (e) => {
   if (chip) { toggleReaction(id, chip.dataset.react); return; }
   const jump = e.target.closest('[data-jump]');
   if (jump) { jumpTo(jump.dataset.jump); return; }
+  const avEl = e.target.closest('[data-pk]');
+  if (avEl) { openUser(avEl.dataset.pk); return; }
   const fxEl = e.target.closest('[data-fx]');
   if (fxEl) { vibrate(8); playFx(fxEl.dataset.fx, fxTarget(id)); return; }
   if (msgEl && !e.target.closest('a') && lastPointer === 'mouse') {
@@ -827,7 +832,7 @@ list.addEventListener('click', (e) => {
   const img = e.target.closest('img[data-full]');
   if (img) { e.stopPropagation(); $('lightboxImg').src = img.src; $('lightbox').hidden = false; }
 }, true);
-$('lightbox').addEventListener('click', () => { $('lightbox').hidden = true; });
+$('lightbox').addEventListener('click', () => { $('lightbox').hidden = true; $('lightboxImg').classList.remove('pp'); });
 
 // ---------- export .zip (admin) ----------
 // conversation.txt :  DDMMYY HHMMSS : Nick : Message : (Replies to : "Message")
@@ -1527,12 +1532,16 @@ $('photoInput').addEventListener('change', async (e) => {
   if (!f) return;
   try {
     const bmp = await createImageBitmap(f);
-    const S = 128, side = Math.min(bmp.width, bmp.height);
+    const S = 256, side = Math.min(bmp.width, bmp.height);
     const cv = document.createElement('canvas');
     cv.width = cv.height = S;
     cv.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, S, S);
-    let url = cv.toDataURL('image/webp', 0.8);
-    if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', 0.82);
+    let url = '';
+    for (const q of [0.82, 0.7, 0.55, 0.4]) {
+      url = cv.toDataURL('image/webp', q);
+      if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', q);
+      if (url.length < 45000) break;   // reste sous la taille max acceptée par les relais
+    }
     draft.img = url;
     renderDraft();
   } catch { toast('Image illisible'); }
@@ -1554,6 +1563,41 @@ $('joinForm').addEventListener('submit', (e) => {
 });
 $('joinModal').addEventListener('click', (e) => { if (e.target === $('joinModal') && profile.nick) $('joinModal').hidden = true; });
 $('settingsBtn').addEventListener('click', openProfile);
+
+// ---------- fiche d'une personne (clic sur sa photo ou son pseudo) ----------
+function openUser(p) {
+  if (!isId(p)) return;
+  const u = who(p);
+  const me = p === pk;
+  const on = me || online.has(p);
+  const font = FONTS.find((f) => f.id && f.id === u.f);
+  const frame = FRAMES.find((f) => f.id && f.id === u.fr);
+  const c = validColor(u.c) ? u.c : '#7c5cff';
+  $('userCard').innerHTML = `
+    <button type="button" class="uc-close" data-uc="close" aria-label="Fermer">✕</button>
+    <div class="uc-banner" style="background:linear-gradient(135deg, ${c}, color-mix(in srgb, ${c} 45%, #0c0b18))"></div>
+    <button type="button" class="uc-avatar${u.img ? ' has-img' : ''}" data-uc="photo" aria-label="Agrandir la photo">${avatarHtml(u, 'xxl')}</button>
+    <div class="uc-body">
+      <h2 style="color:${nameColor(c)}">${esc(u.n)} ${crown(u)}</h2>
+      <p class="uc-status"><i class="st${on ? ' on' : ''}"></i>${on ? 'En ligne' : 'Hors ligne'}${me ? ' · c’est toi' : ''}${u.a ? ' · Admin' : ''}</p>
+      ${font || frame ? `<div class="uc-tags">${frame ? `<span>Contour : ${esc(frame.label)}</span>` : ''}${font ? `<span class="f-${font.id}">Police : ${esc(font.label)}</span>` : ''}</div>` : ''}
+      ${me ? '<button type="button" class="primary" data-uc="edit">Modifier mon profil</button>' : ''}
+    </div>`;
+  closeDrawers();
+  closeMsgMenu();
+  $('userModal').hidden = false;
+}
+$('userModal').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-uc]')?.dataset.uc;
+  if (e.target === $('userModal') || act === 'close') { $('userModal').hidden = true; return; }
+  if (act === 'edit') { $('userModal').hidden = true; openProfile(); return; }
+  if (act === 'photo') {
+    const img = $('userCard').querySelector('.uc-avatar img');
+    if (img) { $('lightboxImg').src = img.src; $('lightboxImg').classList.add('pp'); $('lightbox').hidden = false; }
+  }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('userModal').hidden) $('userModal').hidden = true; });
+$('memberList').addEventListener('click', (e) => { const li = e.target.closest('li[data-pk]'); if (li) openUser(li.dataset.pk); });
 
 // ---------- thème, lien, stats, tiroirs mobiles ----------
 function applyThemeIcon() {

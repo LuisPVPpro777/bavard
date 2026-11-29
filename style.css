@@ -733,3 +733,27 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 .fr-pulse .fx::before, .fr-pulse .fx::after { content: ""; inset: 0; border-radius: 50%; animation: frPulse 1.8s ease-out infinite; }
 .fr-pulse .fx::after { animation-delay: .9s; }
 .fr-pulse::before { content: ""; background: var(--c); padding: calc(var(--s) * .04); inset: calc(var(--s) * -.05); }
+
+/* ============ Fiche d'une personne ============ */
+[data-pk] { cursor: pointer; }
+.name[data-pk]:hover { text-decoration: underline; }
+.avatar.xxl { width: 120px; height: 120px; font-size: 52px; }
+.avatar.xxl.emoji { font-size: 64px; }
+.av-frame.xxl { --s: 120px; }
+.user-card { position: relative; padding: 0; gap: 0; width: min(340px, 100%); overflow: hidden; animation: ucIn .22s cubic-bezier(.2,.9,.3,1.1); }
+@keyframes ucIn { from { opacity: 0; transform: translateY(12px) scale(.96); } }
+.uc-banner { height: 96px; flex: none; }
+.uc-close { position: absolute; top: 10px; right: 10px; z-index: 2; width: 32px; height: 32px; border-radius: 50%; border: none;
+  background: rgba(0, 0, 0, .35); color: #fff; font-size: 14px; display: grid; place-items: center; }
+.uc-avatar { align-self: center; margin-top: -66px; padding: 6px; border: none; border-radius: 50%; background: var(--panel); display: grid; place-items: center; cursor: default; }
+.uc-avatar.has-img { cursor: zoom-in; }
+.uc-avatar.has-img:hover .avatar { filter: brightness(1.08); }
+.uc-body { padding: 10px 22px 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.uc-body h2 { font-size: 22px; overflow-wrap: anywhere; }
+.uc-status { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.uc-status .st { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
+.uc-status .st.on { background: var(--ok); }
+.uc-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 4px; }
+.uc-tags span { background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 13px; color: var(--muted); }
+.uc-body .primary { margin-top: 8px; align-self: stretch; }
+.lightbox img.pp { width: min(78vw, 78vh, 420px); height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 24px; }
