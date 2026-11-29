@@ -11,10 +11,12 @@ const ROOM = 'bavard-global-chat-v2';
 const KIND_MSG = 4269;
 const KIND_REACT = 4270;
 const KIND_EDIT = 4271;
+const KIND_DELETE = 4273;
 const KIND_PROFILE = 34269;
 const MSG_FILE = 'archive/messages.jsonl';
 const REACT_FILE = 'archive/reactions.jsonl';
 const EDIT_FILE = 'archive/edits.jsonl';
+const DEL_FILE = 'archive/deletions.jsonl';
 const PROFILE_FILE = 'archive/profiles.json';
 const TXT_FILE = 'chat.txt';
 
@@ -24,6 +26,7 @@ const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\
 const messages = new Map(readJsonl(MSG_FILE).map((m) => [m.id, m]));
 const reactions = new Map(readJsonl(REACT_FILE).map((r) => [`${r.msg}|${r.pk}|${r.x}`, r]));
 const edits = new Map(readJsonl(EDIT_FILE).map((x) => [x.msg, x]));
+const deletions = new Map(readJsonl(DEL_FILE).map((x) => [`${x.msg}|${x.pk}`, x]));
 let profiles = {};
 try { profiles = JSON.parse(fs.readFileSync(PROFILE_FILE, 'utf8')); } catch {}
 
@@ -42,7 +45,7 @@ function fetchRelay(url) {
     const timer = setTimeout(finish, 45000);
     const req = () => {
       batch = 0;
-      const f = { kinds: [KIND_MSG, KIND_REACT, KIND_EDIT], '#t': [ROOM], since, limit: 500 };
+      const f = { kinds: [KIND_MSG, KIND_REACT, KIND_EDIT, KIND_DELETE], '#t': [ROOM], since, limit: 500 };
       if (until) f.until = until;
       ws.send(JSON.stringify(['REQ', 'a' + pages, f]));
     };
@@ -91,6 +94,8 @@ for (const e of profileResults.flat()) {
   if (!d || typeof d !== 'object') continue;
   const img = typeof d.img === 'string' && d.img.startsWith('data:image/') && d.img.length < 150000 ? d.img : '';
   profiles[e.pubkey] = { n: String(d.n || '').slice(0, 24), c: String(d.c || '').slice(0, 7), e: String(d.e || '').slice(0, 16), img, a: d.a ? 1 : 0, at: e.created_at };
+  if (typeof d.f === 'string' && /^[a-z]{1,12}$/.test(d.f)) profiles[e.pubkey].f = d.f;
+  if (typeof d.fr === 'string' && /^[a-z]{1,12}$/.test(d.fr)) profiles[e.pubkey].fr = d.fr;
 }
 let added = 0;
 for (const e of results.flat()) {
@@ -144,7 +149,22 @@ for (const e of results.flat()) {
     if (prev && prev.at >= e.created_at) continue;
     edits.set(msg, { msg, pk: e.pubkey, m: d.m.slice(0, 500), at: e.created_at });
     added++;
+  } else if (e.kind === KIND_DELETE) {
+    const msg = (e.tags.find((t) => t[0] === 'e') || [])[1];
+    if (!isId(msg) || deletions.has(`${msg}|${e.pubkey}`)) continue;
+    deletions.set(`${msg}|${e.pubkey}`, { msg, pk: e.pubkey, at: e.created_at });
+    added++;
   }
+}
+
+// Messages supprimés (par leur auteur ou un admin) : on efface leur contenu de l'archive
+for (const x of deletions.values()) {
+  const m = messages.get(x.msg);
+  if (!m || m.del || !(x.pk === m.pk || profiles[x.pk]?.a)) continue;
+  if (m.img && /^media\/[0-9a-f]{64}\.(webp|jpg|png|gif)$/.test(m.img)) { try { fs.unlinkSync('archive/' + m.img); } catch {} }
+  messages.set(m.id, { id: m.id, pk: m.pk, at: m.at, n: m.n, del: 1, ...(m.r ? { r: m.r } : {}) });
+  edits.delete(m.id);
+  for (const o of messages.values()) if (o.r === m.id) o.rq = '';
 }
 const textOf = (m) => { const ed = edits.get(m.id); return ed && ed.pk === m.pk ? ed.m : m.m; };
 const isEdited = (m) => edits.get(m.id)?.pk === m.pk;
@@ -165,12 +185,13 @@ const oneLine = (s) => String(s).replace(/\s*\n\s*/g, ' ⏎ ');
 
 const txt = sortedMsgs.map((m) => {
   const parts = [];
+  if (m.del) parts.push('(message supprimé)');
   if (textOf(m)) parts.push(oneLine(textOf(m)) + (isEdited(m) ? ' (modifié)' : ''));
   if (m.img || m.gif) parts.push(`Media(${stamp(m.at).replace(' ', '_')})`);
   let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${parts.join(' ')}`;
   if (m.r) {
     const q = messages.get(m.r);
-    line += ` : (Replies to : "${oneLine(q ? (textOf(q) || 'Media') : m.rq)}")`;
+    line += ` : (Replies to : "${oneLine(q ? (q.del ? 'message supprimé' : textOf(q) || 'Media') : m.rq)}")`;
   }
   return line;
 }).join('\n') + (sortedMsgs.length ? '\n' : '');
@@ -181,5 +202,7 @@ fs.writeFileSync(REACT_FILE, sortedReacts.map((r) => JSON.stringify(r)).join('\n
 fs.writeFileSync(TXT_FILE, txt);
 const sortedEdits = [...edits.values()].sort((a, b) => a.at - b.at);
 fs.writeFileSync(EDIT_FILE, sortedEdits.map((x) => JSON.stringify(x)).join('\n') + (sortedEdits.length ? '\n' : ''));
+const sortedDels = [...deletions.values()].sort((a, b) => a.at - b.at);
+fs.writeFileSync(DEL_FILE, sortedDels.map((x) => JSON.stringify(x)).join('\n') + (sortedDels.length ? '\n' : ''));
 fs.writeFileSync(PROFILE_FILE, JSON.stringify(profiles, null, 1) + '\n');
 console.log(`Relais lus: ${results.map((r) => r.length).join(', ')} événements — ${added} nouveaux — total ${sortedMsgs.length} messages.`);

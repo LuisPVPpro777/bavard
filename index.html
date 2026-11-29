@@ -14,8 +14,8 @@
   <meta name="apple-mobile-web-app-title" content="Bavard">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Caveat:wght@400;700&family=Special+Elite&family=VT323&family=MedievalSharp&family=Playfair+Display:wght@400;700&family=Comic+Neue:wght@400;700&family=Orbitron:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Creepster&family=JetBrains+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="style.css?v=15">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -102,8 +102,22 @@
       <div class="swatches" id="colorPicker"></div>
       <div class="picker-label">Emoji (si pas de photo)</div>
       <div class="emojis" id="emojiPicker"></div>
+      <div class="picker-label">Contour de la photo</div>
+      <div class="frame-opts" id="framePicker"></div>
+      <div class="picker-label">Police de tes messages</div>
+      <div class="font-sample" id="fontSample"></div>
+      <div class="font-opts" id="fontPicker"></div>
       <button type="submit" class="primary" id="joinBtn">Rejoindre le chat</button>
     </form>
+  </div>
+
+  <!-- Menu d'un message (appui long / clic droit) -->
+  <div class="msg-menu" id="msgMenu" hidden>
+    <div class="mm-panel" id="mmPanel" role="menu">
+      <div class="sheet-handle"></div>
+      <div class="mm-reacts" id="mmReacts"></div>
+      <div class="mm-list" id="mmList"></div>
+    </div>
   </div>
 
   <div class="lightbox" id="lightbox" hidden><img id="lightboxImg" alt=""></div>
@@ -170,6 +184,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=15"></script>
+  <script type="module" src="app.js?v=16"></script>
 </body>
 </html>
