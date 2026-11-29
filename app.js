@@ -68,6 +68,16 @@ const ICON = {
   micOff: '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M3 3l18 18"/></svg>',
   phone: '<svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
   hang: '<svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" transform="rotate(135 12 12)"/></svg>',
+  video: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="m16 10.5 6-3.5v10l-6-3.5"/></svg>',
+  videoOff: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="m16 10.5 6-3.5v10l-6-3.5M2 2l20 20"/></svg>',
+  flip: '<svg viewBox="0 0 24 24"><path d="M20 7h-3l-2-3H9L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/><path d="M15.5 12.5a3.5 3.5 0 0 0-6.3-1.8M8.5 13.5a3.5 3.5 0 0 0 6.3 1.8"/><path d="M9 8.8v2h2M15 17.2v-2h-2"/></svg>',
+  film: '<svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2.5"/><path d="M7 3v18M17 3v18M2 8h5M2 12h5M2 16h5M17 8h5M17 12h5M17 16h5"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">10</text></svg>',
+  fwd: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">10</text></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  pip: '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2.5"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/></svg>',
+  full: '<svg viewBox="0 0 24 24"><path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 };
 
@@ -155,6 +165,9 @@ let joinsReady = false;
 let unread = 0;
 let showLimit = PAGE;
 let mode = null;              // {type:'reply'|'edit', msg}
+let party = null;             // soirée film en cours (voir « soirée film »)
+const parties = new Map();    // id -> { id, host, title, at, end }
+const PARTY_RE = /^[0-9a-f]{16}$/;
 const lastJoin = new Map();
 let msgSeq = 0;               // ordre d'arrivée (départage les messages de la même seconde)
 
@@ -371,6 +384,11 @@ function render(keepFromBottom = null) {
       prev = null;
       continue;
     }
+    if (it.t === 's' && it.s.kind === 'party') {
+      html += partyLogHtml(it);
+      prev = null;
+      continue;
+    }
     if (it.t === 's' && it.s.kind === 'kiss') {
       const a = who(it.s.pk, { n: it.s.n }), b = who(it.s.to, { n: it.s.toN });
       html += `<div class="sys kiss"><span>💋 <b style="color:${nameColor(a.c)}">${esc(a.n)}</b> a envoyé un bisou à <b style="color:${nameColor(b.c)}">${esc(b.n)}</b></span><time>${hm(it.at)}</time></div>`;
@@ -420,6 +438,7 @@ function renderMembers() {
     $('typing').dataset.t = tTxt;
     $('typing').innerHTML = tTxt ? `<span class="dots"><i></i><i></i><i></i></span>${esc(tTxt)}` : '';
   }
+  updatePartyBanner();
 }
 function updateStatus() {
   let up = 0;
@@ -475,7 +494,7 @@ function onEvent(e) {
     case KIND_PRESENCE: {
       if (now() - e.created_at > ONLINE_TTL) return;
       const wasOnline = online.has(e.pubkey);
-      online.set(e.pubkey, { last: Math.max(online.get(e.pubkey)?.last || 0, e.created_at), typingUntil: d.typing ? Date.now() + 5000 : 0 });
+      online.set(e.pubkey, { last: Math.max(online.get(e.pubkey)?.last || 0, e.created_at), typingUntil: d.typing ? Date.now() + 5000 : 0, pt: typeof d.pt === 'string' && PARTY_RE.test(d.pt) ? d.pt : '' });
       if (e.pubkey !== pk) {
         const pr = profiles.get(e.pubkey);
         upsertProfile(e.pubkey, d, e.created_at, false);
@@ -503,7 +522,7 @@ const me = () => {
 };
 
 function sendPresence(typing = false) {
-  if (profile.nick) publish(sign(KIND_PRESENCE, { ...me(), typing })).catch(() => {});
+  if (profile.nick) publish(sign(KIND_PRESENCE, { ...me(), typing, ...(party?.role === 'host' ? { pt: party.id } : {}) })).catch(() => {});
 }
 function sendProfile() {
   if (profile.nick) publish(sign(KIND_PROFILE, { ...me(), img: profile.img }, [['d', ROOM]])).catch(() => toast('Profil non envoyé (photo trop lourde ?)'));
@@ -690,7 +709,7 @@ list.addEventListener('click', (e) => {
   if (act === 'vspeed') { cycleSpeed(); return; }
   if (act === 'vseek') { seekVoice(id, e); return; }
   const cb = e.target.closest('[data-call]');
-  if (cb) { startCall(cb.dataset.call); return; }
+  if (cb) { startCall(cb.dataset.call, !!cb.dataset.video); return; }
   if (act === 'retry') { const evt = outbox.get(id); if (evt) deliver(evt, !!messages.get(id)?.img); return; }
   if (act === 'discard') { messages.delete(id); outbox.delete(id); queueRender(); return; }
   const opt = e.target.closest('[data-vote]');
@@ -1358,7 +1377,7 @@ const actionIds = new Set();
 function addAction(o) {
   if (actionIds.has(o.id)) return false;
   actionIds.add(o.id);
-  systems.push({ id: 'act' + o.id, at: o.at, pk: o.pk, kind: o.type, to: o.to, n: o.n, toN: o.toN, gift: o.gift, call: o.call });
+  systems.push({ id: 'act' + o.id, at: o.at, pk: o.pk, kind: o.type, to: o.to, n: o.n, toN: o.toN, gift: o.gift, call: o.call, v: o.v, party: o.party, title: o.title });
   queueRender();
   return true;
 }
@@ -1372,15 +1391,16 @@ function sendAction(type, target) {
   publish(evt).then(() => notifyOthers(evt)).catch(() => toast('Bisou non envoyé 😢'));
 }
 function onAction(e, d) {
+  if (d.type === 'party' || d.type === 'partyend') { onPartyAction(e, d); return; }
   if (!/^[0-9a-f]{64}$/.test(d.to || '')) return;
   if ((d.type === 'call' || d.type === 'callend') && !/^[0-9a-f]{16}$/.test(d.call || '')) return;
   if (d.type === 'call') {
-    addAction({ id: e.id, at: e.created_at, pk: e.pubkey, type: 'call', to: d.to, n: cleanNick(d.n), toN: cleanNick(d.toN), call: d.call });
-    if (d.to === pk && e.pubkey !== pk && now() - e.created_at < RING_SEC - 3) setTimeout(() => incomingCall(e.pubkey, d.call, e.created_at), loaded ? 0 : 1500);
+    addAction({ id: e.id, at: e.created_at, pk: e.pubkey, type: 'call', to: d.to, n: cleanNick(d.n), toN: cleanNick(d.toN), call: d.call, v: d.v ? 1 : 0 });
+    if (d.to === pk && e.pubkey !== pk && now() - e.created_at < RING_SEC - 3) setTimeout(() => incomingCall(e.pubkey, d.call, e.created_at, !!d.v), loaded ? 0 : 1500);
     return;
   }
   if (d.type === 'callend') {
-    callLogs.set(d.call, { st: String(d.st || ''), dur: Math.max(0, +d.dur || 0), pk: e.pubkey });
+    callLogs.set(d.call, { st: String(d.st || ''), dur: Math.max(0, +d.dur || 0), pk: e.pubkey, v: d.v ? 1 : 0 });
     // L'appelant a raccroché avant qu'on décroche
     if (call?.id === d.call && call.role === 'callee' && call.state === 'incoming') endCall('missed');
     queueRender();
@@ -1777,7 +1797,7 @@ function openUser(p) {
       ${u.st ? `<p class="uc-custom">${esc(u.st)}</p>` : ''}
       <p class="uc-status"><i class="st${on ? ' on' : ''}"></i>${on ? 'En ligne' : 'Hors ligne'}${me ? ' · c’est toi' : ''}${u.a ? ' · Admin' : ''}</p>
       ${font || frame ? `<div class="uc-tags">${frame ? `<span>Contour : ${esc(frame.label)}</span>` : ''}${font ? `<span class="f-${font.id}">Police : ${esc(font.label)}</span>` : ''}</div>` : ''}
-      ${me ? '<button type="button" class="primary" data-uc="edit">Modifier mon profil</button>' : `<button type="button" class="primary call-btn" data-uc="call" data-peer="${p}">${ICON.phone} Appel vocal</button>`}
+      ${me ? '<button type="button" class="primary" data-uc="edit">Modifier mon profil</button>' : `<div class="uc-calls"><button type="button" class="primary call-btn" data-uc="call" data-peer="${p}">${ICON.phone} Appel vocal</button><button type="button" class="primary call-btn" data-uc="vcall" data-peer="${p}">${ICON.video} Vidéo</button></div>`}
     </div>`;
   closeDrawers();
   closeMsgMenu();
@@ -1787,7 +1807,7 @@ $('userModal').addEventListener('click', (e) => {
   const act = e.target.closest('[data-uc]')?.dataset.uc;
   if (e.target === $('userModal') || act === 'close') { $('userModal').hidden = true; return; }
   if (act === 'edit') { $('userModal').hidden = true; openProfile(); return; }
-  if (act === 'call') { $('userModal').hidden = true; startCall(e.target.closest('[data-peer]').dataset.peer); return; }
+  if (act === 'call' || act === 'vcall') { $('userModal').hidden = true; startCall(e.target.closest('[data-peer]').dataset.peer, act === 'vcall'); return; }
   if (act === 'photo') {
     const img = $('userCard').querySelector('.uc-avatar img');
     if (img) { $('lightboxImg').src = img.src; $('lightboxImg').classList.add('pp'); $('lightbox').hidden = false; }
@@ -2080,10 +2100,10 @@ function recStop(send) {
 }
 updateComposerState();
 
-// ---------- appels vocaux (WebRTC ; la signalisation passe chiffrée par les relais Nostr) ----------
+// ---------- appels vocaux et vidéo (WebRTC ; la signalisation passe chiffrée par les relais Nostr) ----------
 const RING_SEC = 45;
-let call = null;              // { id, peer, role:'caller'|'callee', state, pc, stream, startAt, timers, muted, min }
-const callLogs = new Map();   // id d'appel -> { st, dur, pk }
+let call = null;              // { id, peer, role:'caller'|'callee', video, state, pc, dc, stream, cam, facing, vt, startAt, timers, muted, min, rMuted, rCam }
+const callLogs = new Map();   // id d'appel -> { st, dur, pk, v }
 const convKeys = new Map();
 const n44 = nip44.v2 || nip44;
 function convKey(peer) {
@@ -2100,6 +2120,7 @@ function onSignalEvent(e) {
   if (tagValue(e, 'p') !== pk || now() - e.created_at > 60) return;
   let d = null;
   try { d = JSON.parse(n44.decrypt(e.content, convKey(e.pubkey))); } catch { return; }
+  if (d && typeof d.p === 'string') { onPartySignal(e.pubkey, d).catch(() => {}); return; }
   onSignal(e.pubkey, d).catch(() => {});
 }
 let iceCache = null;
@@ -2113,20 +2134,88 @@ async function iceServers() {
   iceCache = { at: Date.now(), list };
   return list;
 }
+// On attend les chemins réseau : fin de la collecte, ou 300 ms après le premier chemin public (2 s max).
+// Un seul message suffit ensuite, et la connexion part bien plus vite.
+const gathered = (pc) => new Promise((res) => {
+  if (pc.iceGatheringState === 'complete') return res();
+  let soon = 0;
+  const done = () => { clearTimeout(t); clearTimeout(soon); res(); };
+  const t = setTimeout(done, 2000);
+  pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') done(); });
+  pc.addEventListener('icecandidate', (e) => { if (!soon && / typ (srflx|relay) /.test(e.candidate?.candidate || '')) soon = setTimeout(done, 300); });
+});
+
+// --- caméra + indicateur « parle » ---
+const getCam = (facing = 'user', small = false) => navigator.mediaDevices.getUserMedia({ video: {
+  facingMode: { ideal: facing }, width: { ideal: small ? 640 : 1280 }, height: { ideal: small ? 480 : 720 }, frameRate: { ideal: small ? 24 : 30 } } });
+let camCount = 0;
+async function countCams() {
+  try { camCount = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput').length; } catch {}
+  return camCount;
+}
+const meters = new Set();
+let meterTimer = 0;
+// Écoute le niveau d'un micro (le sien ou celui d'en face) et prévient quand la personne parle
+function meter(track, cb) {
+  if (!track || !actx) return null;
+  try {
+    const src = actx.createMediaStreamSource(new MediaStream([track]));
+    const an = actx.createAnalyser();
+    an.fftSize = 512;
+    src.connect(an);
+    const m = { an, buf: new Uint8Array(512), cb, on: false, last: 0, stop() { try { src.disconnect(); } catch {} meters.delete(m); } };
+    meters.add(m);
+    if (!meterTimer) meterTimer = setInterval(tickMeters, 120);
+    return m;
+  } catch { return null; }
+}
+function tickMeters() {
+  if (!meters.size) { clearInterval(meterTimer); meterTimer = 0; return; }
+  const t = Date.now();
+  for (const m of meters) {
+    m.an.getByteTimeDomainData(m.buf);
+    let s = 0;
+    for (let i = 0; i < m.buf.length; i++) { const v = m.buf[i] - 128; s += v * v; }
+    if (Math.sqrt(s / m.buf.length) > 4) m.last = t;
+    const on = t - m.last < 350;
+    if (on !== m.on) { m.on = on; try { m.cb(on); } catch {} }
+  }
+}
+
+// --- appel à deux ---
+function callCtl() {
+  const c = call;
+  try { if (c?.dc?.readyState === 'open') c.dc.send(JSON.stringify({ k: 'me', mute: !!c.muted, cam: !!c.cam })); } catch {}
+}
 async function makePC() {
+  const c = call;
   const pc = new RTCPeerConnection({ iceServers: await iceServers() });
-  call.stream.getTracks().forEach((t) => pc.addTrack(t, call.stream));
-  pc.ontrack = (ev) => { const a = $('callAudio'); a.srcObject = ev.streams[0]; a.play().catch(() => {}); };
+  // Petit canal de contrôle : micro coupé, caméra allumée…
+  const dc = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
+  dc.onopen = () => callCtl();
+  dc.onmessage = (ev) => {
+    const d = parseJson(ev.data);
+    if (call !== c || d?.k !== 'me') return;
+    c.rMuted = !!d.mute;
+    c.rCam = !!d.cam;
+    if (c.rCam) c.usedVideo = true;
+    showCall();
+  };
+  c.dc = dc;
+  pc.ontrack = (ev) => {
+    if (call !== c) return;
+    if (ev.track.kind === 'audio') {
+      const a = $('callAudio'); a.srcObject = new MediaStream([ev.track]); a.play().catch(() => {});
+      c.meter?.stop();
+      c.meter = meter(ev.track, (on) => { if (call === c) $('callScreen').classList.toggle('speaking', on); });
+    } else {
+      const v = $('callRemote'); v.srcObject = new MediaStream([ev.track]); v.play().catch(() => {});
+    }
+  };
   pc.onconnectionstatechange = () => onPcState(pc);
   pc.oniceconnectionstatechange = () => onPcState(pc);
   return pc;
 }
-// On attend la fin de la collecte des chemins réseau (2 s max) : un seul message suffit ensuite
-const gathered = (pc) => new Promise((res) => {
-  if (pc.iceGatheringState === 'complete') return res();
-  const t = setTimeout(res, 2000);
-  pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
-});
 function onPcState(pc) {
   if (!call || call.pc !== pc) return;
   const st = pc.connectionState || pc.iceConnectionState;
@@ -2146,52 +2235,68 @@ function onPcState(pc) {
   } else if (st === 'failed') endCall(call.startAt ? 'done' : 'failed');
 }
 async function onSignal(from, d) {
-  if (!d || typeof d.call !== 'string' || !call || call.id !== d.call || call.peer !== from) {
-    // Appel reçu alors qu'on est déjà en ligne ailleurs : occupé
-    return;
-  }
-  if (d.t === 'accept' && call.role === 'caller' && call.state === 'ringing') {
+  if (!d || typeof d.call !== 'string' || !call || call.id !== d.call || call.peer !== from) return;
+  const c = call;
+  if (d.t === 'accept' && c.role === 'caller' && c.state === 'ringing') {
     stopTone();
-    call.state = 'connecting'; showCall();
-    call.timers.push(setTimeout(() => { if (call?.id === d.call && call.state === 'connecting') endCall('failed'); }, 25000));
-    call.pc = await makePC();
-    await call.pc.setLocalDescription(await call.pc.createOffer());
-    await gathered(call.pc);
-    if (call?.id === d.call) signal(from, { t: 'offer', call: d.call, sdp: call.pc.localDescription.sdp });
-  } else if (d.t === 'offer' && call.role === 'callee' && call.state === 'connecting' && !call.pc) {
-    call.pc = await makePC();
-    await call.pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
-    await call.pc.setLocalDescription(await call.pc.createAnswer());
-    await gathered(call.pc);
-    if (call?.id === d.call) signal(from, { t: 'answer', call: d.call, sdp: call.pc.localDescription.sdp });
-  } else if (d.t === 'answer' && call.role === 'caller' && call.pc && !call.answered) {
-    call.answered = true;
-    await call.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
+    c.state = 'connecting'; showCall();
+    c.timers.push(setTimeout(() => { if (call === c && c.state === 'connecting') endCall('failed'); }, 25000));
+    const pc = await makePC();
+    if (call !== c) { pc.close(); return; }
+    c.pc = pc;
+    // Une piste son + une piste vidéo dès le départ : la caméra s'allume/s'éteint ensuite sans renégocier
+    pc.addTransceiver(c.stream.getAudioTracks()[0], { direction: 'sendrecv', streams: [c.stream] });
+    c.vt = pc.addTransceiver(c.cam || 'video', { direction: 'sendrecv' });
+    await pc.setLocalDescription(await pc.createOffer());
+    await gathered(pc);
+    if (call === c) signal(from, { t: 'offer', call: d.call, sdp: pc.localDescription.sdp });
+  } else if (d.t === 'offer' && c.role === 'callee' && c.state === 'connecting' && !c.gotOffer) {
+    c.gotOffer = true;
+    const pc = await makePC();
+    if (call !== c) { pc.close(); return; }
+    c.pc = pc;
+    await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+    for (const t of pc.getTransceivers()) {
+      const kind = t.receiver.track.kind;
+      if (kind === 'audio' && !c.at) { c.at = t; t.direction = 'sendrecv'; await t.sender.replaceTrack(c.stream.getAudioTracks()[0]); }
+      else if (kind === 'video' && !c.vt) { c.vt = t; t.direction = 'sendrecv'; if (c.cam) await t.sender.replaceTrack(c.cam); }
+    }
+    await pc.setLocalDescription(await pc.createAnswer());
+    await gathered(pc);
+    if (call === c) signal(from, { t: 'answer', call: d.call, sdp: pc.localDescription.sdp });
+  } else if (d.t === 'answer' && c.role === 'caller' && c.pc && !c.answered) {
+    c.answered = true;
+    await c.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
   } else if (d.t === 'decline') endCall('declined');
   else if (d.t === 'busy') endCall('busy');
-  else if (d.t === 'hangup') endCall(call.startAt ? 'done' : 'missed');
+  else if (d.t === 'hangup') endCall(c.startAt ? 'done' : 'missed');
 }
-function pickCallee() {
+function pickCallee(video = false) {
   const others = knownMembers();
   if (!others.length) { toast('Personne à appeler pour l’instant'); return; }
-  if (others.length === 1) { startCall(others[0].pk); return; }
+  if (others.length === 1) { startCall(others[0].pk, video); return; }
+  $('callPick').dataset.video = video ? '1' : '';
+  $('callPickTitle').textContent = video ? 'Appel vidéo avec qui ?' : 'Appeler qui ?';
+  $('callPick').querySelector('.card-emoji').textContent = video ? '📹' : '📞';
   $('callPickList').innerHTML = others.map((x) => `<button type="button" class="call-pick" data-callpk="${x.pk}">${avatarHtml({ ...x.u, pk: '' }, 'sm')}<span style="color:${nameColor(x.u.c)}">${esc(x.u.n)}</span>${x.on ? '<i class="sg-on"></i>' : ''}</button>`).join('');
   $('callPick').hidden = false;
 }
-$('callPickList').addEventListener('click', (e) => { const b = e.target.closest('[data-callpk]'); if (b) { $('callPick').hidden = true; startCall(b.dataset.callpk); } });
+$('callPickList').addEventListener('click', (e) => { const b = e.target.closest('[data-callpk]'); if (b) { $('callPick').hidden = true; startCall(b.dataset.callpk, !!$('callPick').dataset.video); } });
 $('callPickClose').addEventListener('click', () => { $('callPick').hidden = true; });
 $('callPick').addEventListener('click', (e) => { if (e.target === $('callPick')) $('callPick').hidden = true; });
-$('callBtn').addEventListener('click', () => (call ? openCallScreen() : pickCallee()));
+$('callBtn').addEventListener('click', () => (call ? openCallScreen() : pickCallee(false)));
+$('videoBtn').addEventListener('click', () => (call ? openCallScreen() : pickCallee(true)));
 
-async function startCall(peer) {
+async function startCall(peer, video = false) {
   if (call) { openCallScreen(); return; }
+  if (party) { toast('Tu es dans une soirée film : quitte-la d’abord'); openPartyScreen(); return; }
   if (!isId(peer) || peer === pk) return;
   if (!profile.nick) { openProfile(); return; }
   if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) { toast('Les appels ne marchent pas sur ce navigateur'); return; }
   if (rec.state !== 'idle') recStop(false);
   vp.audio.pause();
   const id = toHex(crypto.getRandomValues(new Uint8Array(8)));
-  call = { id, peer, role: 'caller', state: 'starting', timers: [] };
+  call = { id, peer, role: 'caller', video, facing: 'user', state: 'starting', timers: [] };
   iceServers();   // préparé pendant que ça sonne
   unlockAudio();
   showCall();
@@ -2199,19 +2304,22 @@ async function startCall(peer) {
   try { stream = await getMic(); } catch { if (call?.id === id) { call = null; hideCall(); } toast('Micro refusé : autorise le micro pour appeler'); return; }
   if (call?.id !== id) { stream.getTracks().forEach((t) => t.stop()); return; }
   call.stream = stream;
+  // Appel vidéo : ta caméra s'allume pendant que ça sonne
+  if (video) await toggleCallCam();
+  if (call?.id !== id) return;
   const u = who(peer);
-  const evt = sign(KIND_ACTION, { type: 'call', call: id, n: profile.nick, to: peer, toN: u.n }, [['p', peer]]);
-  addAction({ id: evt.id, at: evt.created_at, pk, type: 'call', to: peer, n: profile.nick, toN: u.n, call: id });
+  const evt = sign(KIND_ACTION, { type: 'call', call: id, v: video ? 1 : 0, n: profile.nick, to: peer, toN: u.n }, [['p', peer]]);
+  addAction({ id: evt.id, at: evt.created_at, pk, type: 'call', to: peer, n: profile.nick, toN: u.n, call: id, v: video ? 1 : 0 });
   publish(evt).then(() => notifyOthers(evt)).catch(() => toast('Appel non envoyé (réseau ?)'));
   call.state = 'ringing';
   startTone('out');
   showCall();
   call.timers.push(setTimeout(() => { if (call?.id === id && call.state === 'ringing') { signal(peer, { t: 'hangup', call: id }); endCall('missed'); } }, RING_SEC * 1000));
 }
-function incomingCall(from, id, at) {
+function incomingCall(from, id, at, video = false) {
   if (callLogs.has(id) || from === pk) return;
-  if (call) { if (call.id !== id) signal(from, { t: 'busy', call: id }); return; }
-  call = { id, peer: from, role: 'callee', state: 'incoming', timers: [] };
+  if (call || party) { if (call?.id !== id) signal(from, { t: 'busy', call: id }); return; }
+  call = { id, peer: from, role: 'callee', video, facing: 'user', state: 'incoming', timers: [] };
   iceServers();
   vp.audio.pause();
   if (rec.state !== 'idle') recStop(false);
@@ -2219,15 +2327,17 @@ function incomingCall(from, id, at) {
   showCall();
   call.timers.push(setTimeout(() => { if (call?.id === id && call.state === 'incoming') endCall('missed'); }, Math.max(5, RING_SEC - (now() - at)) * 1000));
 }
-async function acceptCall() {
+async function acceptCall(withVideo = false) {
   if (call?.state !== 'incoming') return;
-  const id = call.id;
+  const c = call;
   stopTone();
-  call.state = 'connecting'; showCall();
-  try { call.stream = await getMic(); } catch { toast('Micro refusé : autorise le micro pour répondre'); declineCall(); return; }
-  if (call?.id !== id) { call?.stream?.getTracks().forEach((t) => t.stop()); return; }
-  signal(call.peer, { t: 'accept', call: id });
-  call.timers.push(setTimeout(() => { if (call?.id === id && call.state === 'connecting') endCall('failed'); }, 25000));
+  c.state = 'connecting'; showCall();
+  try { c.stream = await getMic(); } catch { toast('Micro refusé : autorise le micro pour répondre'); declineCall(); return; }
+  if (call !== c) { c.stream.getTracks().forEach((t) => t.stop()); return; }
+  if (withVideo) await toggleCallCam();
+  if (call !== c) return;
+  signal(c.peer, { t: 'accept', call: c.id });
+  c.timers.push(setTimeout(() => { if (call === c && c.state === 'connecting') endCall('failed'); }, 25000));
 }
 function declineCall() { if (!call) return; signal(call.peer, { t: 'decline', call: call.id }); endCall('declined'); }
 function hangup() { if (!call) return; signal(call.peer, { t: 'hangup', call: call.id }); endCall(call.startAt ? 'done' : 'missed'); }
@@ -2239,19 +2349,63 @@ function endCall(st) {
   stopTone();
   try { c.pc?.close(); } catch {}
   c.stream?.getTracks().forEach((t) => t.stop());
+  c.cam?.stop();
+  c.meter?.stop();
   $('callAudio').srcObject = null;
+  $('callRemote').srcObject = null;
+  $('callLocal').srcObject = null;
+  $('callScreen').classList.remove('rv', 'lv', 'lf', 'mini', 'speaking');
   const dur = c.startAt ? Math.round((Date.now() - c.startAt) / 1000) : 0;
+  const v = c.video || c.usedVideo ? 1 : 0;
   // Le journal d'appel (ligne dans le chat) est écrit par la personne qui a appelé
   if (c.role === 'caller' && c.state !== 'starting') {
     const status = dur ? 'done' : st;
-    const evt = sign(KIND_ACTION, { type: 'callend', call: c.id, st: status, dur, n: profile.nick, to: c.peer }, [['p', c.peer]]);
-    callLogs.set(c.id, { st: status, dur, pk });
+    const evt = sign(KIND_ACTION, { type: 'callend', call: c.id, st: status, dur, v, n: profile.nick, to: c.peer }, [['p', c.peer]]);
+    callLogs.set(c.id, { st: status, dur, pk, v });
     queueRender();
     publish(evt).then(() => { if (status === 'missed') notifyOthers(evt); }).catch(() => {});
   }
   hideCall();
   const msg = { done: `Appel terminé · ${fmtDur(dur)}`, declined: 'Appel refusé', busy: 'Occupé : déjà en appel', failed: 'Connexion impossible (réseau trop restrictif ?)', missed: c.role === 'caller' ? 'Pas de réponse' : '' }[dur ? 'done' : st];
   if (msg) toast(msg);
+}
+// Caméra : s'allume/s'éteint à tout moment pendant l'appel (même un appel vocal)
+async function toggleCallCam() {
+  const c = call;
+  if (!c) return;
+  if (c.cam) {
+    const t = c.cam;
+    c.cam = null;
+    try { await c.vt?.sender.replaceTrack(null); } catch {}
+    t.stop();
+  } else {
+    if (c.pc && !c.vt) { toast('Caméra indisponible pour cet appel'); return; }
+    let t;
+    try { t = (await getCam(c.facing)).getVideoTracks()[0]; } catch { toast('Caméra refusée : autorise la caméra pour ce site'); return; }
+    if (call !== c) { t.stop(); return; }
+    c.cam = t;
+    c.usedVideo = true;
+    countCams().then(() => { if (call === c) showCall(); });
+    try { await c.vt?.sender.replaceTrack(t); } catch {}
+  }
+  $('callLocal').srcObject = c.cam ? new MediaStream([c.cam]) : null;
+  callCtl();
+  showCall();
+}
+async function flipCallCam() {
+  const c = call;
+  if (!c?.cam) return;
+  c.facing = c.facing === 'environment' ? 'user' : 'environment';
+  // Sur téléphone, il faut libérer une caméra avant d'ouvrir l'autre
+  c.cam.stop();
+  let t = null;
+  try { t = (await getCam(c.facing)).getVideoTracks()[0]; } catch { toast('Impossible de changer de caméra'); }
+  if (call !== c) { t?.stop(); return; }
+  c.cam = t;
+  try { await c.vt?.sender.replaceTrack(t); } catch {}
+  $('callLocal').srcObject = t ? new MediaStream([t]) : null;
+  callCtl();
+  showCall();
 }
 // --- sonneries ---
 let toneTimer = 0;
@@ -2277,48 +2431,67 @@ function stopTone() { clearInterval(toneTimer); toneTimer = 0; }
 // --- écran d'appel ---
 function callStateText() {
   if (!call) return '';
-  return { starting: 'Accès au micro…', ringing: 'Ça sonne…', incoming: 'Appel vocal entrant…', connecting: 'Connexion…', reconnecting: 'Reconnexion…',
-    active: fmtDur((Date.now() - call.startAt) / 1000) }[call.state] || '';
+  return { starting: call.video ? 'Accès au micro et à la caméra…' : 'Accès au micro…', ringing: 'Ça sonne…', incoming: call.video ? 'Appel vidéo entrant…' : 'Appel vocal entrant…',
+    connecting: 'Connexion…', reconnecting: 'Reconnexion…', active: fmtDur((Date.now() - call.startAt) / 1000) }[call.state] || '';
 }
 function showCall() {
   if (!call) return;
-  const u = who(call.peer);
-  const c = validColor(u.c) ? u.c : '#7c5cff';
-  $('callBg').style.background = `radial-gradient(circle at 50% 30%, color-mix(in srgb, ${c} 55%, #0c0b18), #0c0b18 75%)`;
+  const c = call, u = who(c.peer), scr = $('callScreen');
+  const col = validColor(u.c) ? u.c : '#7c5cff';
+  $('callBg').style.background = `radial-gradient(circle at 50% 30%, color-mix(in srgb, ${col} 55%, #0c0b18), #0c0b18 75%)`;
   $('callAvatar').innerHTML = avatarHtml({ ...u, pk: '' }, 'xxl');
-  $('callAvatar').classList.toggle('ringing', ['ringing', 'incoming', 'starting'].includes(call.state));
+  $('callAvatar').classList.toggle('ringing', ['ringing', 'incoming', 'starting'].includes(c.state));
   $('callName').textContent = u.n;
   $('callState').textContent = callStateText();
-  $('callActions').innerHTML = call.state === 'incoming'
-    ? `<button type="button" class="call-act red" data-call-act="decline" aria-label="Refuser">${ICON.hang}<span>Refuser</span></button>
-       <button type="button" class="call-act green" data-call-act="accept" aria-label="Accepter">${ICON.phone}<span>Accepter</span></button>`
-    : `<button type="button" class="call-act ${call.muted ? 'on' : ''}" data-call-act="mute" aria-label="Micro">${call.muted ? ICON.micOff : ICON.mic}<span>${call.muted ? 'Micro coupé' : 'Micro'}</span></button>
-       <button type="button" class="call-act red" data-call-act="hangup" aria-label="Raccrocher">${ICON.hang}<span>Raccrocher</span></button>`;
-  $('callMin').hidden = call.state === 'incoming';
-  if (!call.min) $('callScreen').hidden = false;
+  const live = c.state === 'active' || c.state === 'reconnecting';
+  const rv = live && !!c.rCam;
+  scr.classList.toggle('rv', rv);                       // vidéo d'en face en plein écran
+  scr.classList.toggle('lv', !!c.cam);                  // ma caméra (vignette)
+  scr.classList.toggle('lf', !!c.cam && !rv && !live);  // ma caméra en plein écran pendant que ça sonne
+  $('callLocal').classList.toggle('mirror', c.facing !== 'environment');
+  // Indicateur : la personne d'en face a coupé son micro
+  const flag = $('callFlag');
+  flag.hidden = !(live && c.rMuted);
+  flag.innerHTML = `${ICON.micOff}<span>${esc(u.n)} a coupé son micro</span>`;
+  const btn = (act, icon, label, cls = '') => `<button type="button" class="call-act ${cls}" data-call-act="${act}" aria-label="${label}">${icon}<span>${label}</span></button>`;
+  $('callActions').innerHTML = c.state === 'incoming'
+    ? btn('decline', ICON.hang, 'Refuser', 'red') + (c.video ? btn('accept', ICON.phone, 'Sans vidéo') + btn('acceptv', ICON.video, 'Vidéo', 'green') : btn('accept', ICON.phone, 'Accepter', 'green'))
+    : btn('mute', c.muted ? ICON.micOff : ICON.mic, c.muted ? 'Micro coupé' : 'Micro', c.muted ? 'on' : '')
+      + btn('cam', c.cam ? ICON.video : ICON.videoOff, 'Caméra', c.cam ? 'lit' : '')
+      + (c.cam && camCount > 1 ? btn('flip', ICON.flip, 'Retourner') : '')
+      + btn('hangup', ICON.hang, 'Raccrocher', 'red');
+  $('callMin').hidden = c.state === 'incoming';
+  // Réduit : vignette flottante si la vidéo d'en face est allumée, sinon simple barre
+  scr.classList.toggle('mini', !!c.min && rv);
+  scr.hidden = !!c.min && !rv;
   updateCallBar();
 }
 function updateCallClock() { if (!call) return; $('callState').textContent = callStateText(); updateCallBar(); }
 function updateCallBar() {
   $('callBar').hidden = !call || !call.min;
-  if (call) $('callBarText').textContent = `${who(call.peer).n} · ${callStateText()}`;
+  if (call) $('callBarText').textContent = `${who(call.peer).n}${call.rMuted ? ' 🔇' : ''} · ${callStateText()}`;
 }
-function openCallScreen() { if (!call) return; call.min = false; $('callScreen').hidden = false; updateCallBar(); }
+function openCallScreen() { if (!call) return; call.min = false; showCall(); }
 function hideCall() { $('callScreen').hidden = true; $('callBar').hidden = true; }
 $('callActions').addEventListener('click', (e) => {
   const a = e.target.closest('[data-call-act]')?.dataset.callAct;
-  if (a === 'accept') acceptCall();
+  if (a === 'accept') acceptCall(false);
+  else if (a === 'acceptv') acceptCall(true);
   else if (a === 'decline') declineCall();
   else if (a === 'hangup') hangup();
+  else if (a === 'cam') toggleCallCam();
+  else if (a === 'flip') flipCallCam();
   else if (a === 'mute' && call?.stream) {
     call.muted = !call.muted;
     call.stream.getAudioTracks().forEach((t) => { t.enabled = !call.muted; });
+    callCtl();
     showCall();
   }
 });
-$('callMin').addEventListener('click', () => { if (!call) return; call.min = true; $('callScreen').hidden = true; updateCallBar(); });
+$('callMin').addEventListener('click', (e) => { e.stopPropagation(); if (!call) return; call.min = true; showCall(); });
+$('callScreen').addEventListener('click', () => { if (call?.min) openCallScreen(); });
 $('callBar').addEventListener('click', (e) => { if (e.target.closest('#callBarHang')) hangup(); else openCallScreen(); });
-window.addEventListener('pagehide', () => { if (call) hangup(); });
+window.addEventListener('pagehide', () => { if (call) hangup(); if (party) leaveParty(); });
 // --- ligne d'historique dans le chat ---
 function callLogHtml(it) {
   const s = it.s;
@@ -2326,18 +2499,911 @@ function callLogHtml(it) {
   const lg = callLogs.get(s.call);
   const log = lg && lg.pk === s.pk ? lg : null;
   const mine = s.pk === pk, forMe = s.to === pk;
+  const vid = !!(s.v || log?.v);
   const A = `<b style="color:${nameColor(a.c)}">${esc(a.n)}</b>`, B = `<b style="color:${nameColor(b.c)}">${esc(b.n)}</b>`;
-  let icon = '📞', txt, cls = '';
-  if (!log) txt = call?.id === s.call ? `${A} appelle ${B}…` : `Appel de ${A} à ${B}`;
-  else if (log.st === 'done') txt = `Appel vocal entre ${A} et ${B} · ${fmtDur(log.dur)}`;
+  let icon = vid ? '📹' : '📞', txt, cls = '';
+  if (!log) txt = call?.id === s.call ? `${A} appelle ${B}…` : `Appel ${vid ? 'vidéo ' : ''}de ${A} à ${B}`;
+  else if (log.st === 'done') txt = `Appel ${vid ? 'vidéo' : 'vocal'} entre ${A} et ${B} · ${fmtDur(log.dur)}`;
   else {
     icon = '📵'; cls = ' missed';
-    txt = { missed: forMe ? `Appel manqué de ${A}` : `${B} n’a pas répondu`, declined: `${B} a refusé l’appel`, busy: `${B} était déjà en appel`, failed: 'Appel interrompu (connexion)' }[log.st] || 'Appel terminé';
+    txt = { missed: forMe ? `Appel ${vid ? 'vidéo ' : ''}manqué de ${A}` : `${B} n’a pas répondu`, declined: `${B} a refusé l’appel`, busy: `${B} était déjà en appel`, failed: 'Appel interrompu (connexion)' }[log.st] || 'Appel terminé';
   }
   const other = mine ? s.to : s.pk;
-  const btn = (mine || forMe) && !call ? `<button type="button" class="sys-btn" data-call="${other}">Rappeler</button>` : '';
+  const btn = (mine || forMe) && !call ? `<button type="button" class="sys-btn" data-call="${other}"${vid ? ' data-video="1"' : ''}>Rappeler</button>` : '';
   return `<div class="sys call${cls}"><span>${icon} ${txt}${btn}</span><time>${hm(it.at)}</time></div>`;
 }
+
+// ---------- soirée film (réservée aux admins) ----------
+// Le fichier reste sur l'appareil de l'admin : son navigateur le lit et le diffuse en direct (WebRTC)
+// à chaque spectateur, avec un appel de groupe. Tout le monde reçoit donc exactement les mêmes images.
+// L'admin regarde sa copie locale décalée du délai mesuré chez les spectateurs : tout le monde est pile synchro.
+const PARTY_REACTS = ['😂', '❤️', '😮', '😱', '😭', '👏', '🔥'];
+const pvMain = $('pvMain'), pvSrc = $('pvSrc');
+let movieNode = null;         // son du film -> WebAudio (une seule fois par élément)
+const cleanTitle = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+const fmtTime = (s) => { s = Math.max(0, Math.floor(+s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(s % 60).padStart(2, '0')}`; };
+const fmtSize = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1).replace('.', ',') + ' Go' : Math.max(1, Math.round(b / 1e6)) + ' Mo');
+const micTrack = () => party?.mic?.getAudioTracks()[0] || null;
+
+// Une soirée est « en cours » tant que l'admin la diffuse (signalé dans sa présence)
+function partyLive(p) {
+  if (!p || p.end || now() - p.at > 12 * 3600 || !who(p.host).a) return false;
+  if (p.host === pk) return party?.id === p.id;
+  return now() - p.at < 90 || online.get(p.host)?.pt === p.id;
+}
+let partySig = '';
+function updatePartyBanner() {
+  const lives = [...parties.values()].filter(partyLive);
+  const sig = lives.map((p) => p.id).join() + '|' + (party?.id || '');
+  if (sig !== partySig) { partySig = sig; queueRender(); }
+  const live = lives.filter((p) => p.id !== party?.id && p.host !== pk).sort((a, b) => b.at - a.at)[0];
+  const b = $('partyBanner');
+  if (!live) { b.hidden = true; return; }
+  const key = `${live.id}|${live.title}|${who(live.host).n}`;
+  if (b.dataset.k !== key) {
+    b.dataset.k = key;
+    b.innerHTML = `<span class="pb-ic">🎬</span><span class="pb-t"><b>${esc(live.title)}</b><small>Soirée film de ${esc(who(live.host).n)} · en cours</small></span><button type="button" class="pb-go" data-party="${live.id}">Rejoindre</button>`;
+  }
+  b.hidden = false;
+}
+function partyLogHtml(it) {
+  const p = parties.get(it.s.party);
+  const u = who(it.s.pk, { n: it.s.n });
+  if (!p || !u.a) return '';
+  const A = `<b style="color:${nameColor(u.c)}">${esc(u.n)}</b>`, T = `« ${esc(p.title)} »`;
+  const live = partyLive(p);
+  const txt = p.end ? `Soirée film ${T} de ${A}${p.end.dur ? ' · ' + fmtTime(p.end.dur) : ''}` : live ? `${A} a lancé une soirée film : ${T}` : `Soirée film ${T} de ${A}`;
+  const btn = live && party?.id !== p.id && p.host !== pk ? `<button type="button" class="sys-btn" data-party="${p.id}">Rejoindre</button>` : '';
+  return `<div class="sys party${live ? ' live' : ''}"><span>🎬 ${txt}${btn}</span><time>${hm(it.at)}</time></div>`;
+}
+function onPartyAction(e, d) {
+  if (!PARTY_RE.test(d.party || '')) return;
+  let p = parties.get(d.party);
+  if (p && p.host !== e.pubkey) return;
+  if (!p) { p = { id: d.party, host: e.pubkey, title: cleanTitle(d.title) || 'Film', at: e.created_at, end: 0 }; parties.set(d.party, p); }
+  if (d.type === 'party') {
+    p.at = e.created_at;
+    p.title = cleanTitle(d.title) || p.title;
+    const isNew = addAction({ id: e.id, at: e.created_at, pk: e.pubkey, type: 'party', n: cleanNick(d.n), party: d.party, title: p.title });
+    if (isNew && loaded && e.pubkey !== pk && !p.end && now() - e.created_at < 90) {
+      playSound();
+      toast(`🎬 ${who(e.pubkey, { n: cleanNick(d.n) }).n} lance une soirée film : ${p.title}`);
+    }
+  } else {
+    p.end = { at: e.created_at, dur: Math.max(0, Math.min(86400, Math.round(+d.dur || 0))) };
+    if (party?.id === d.party && party.role === 'viewer') leaveParty('La soirée film est terminée 🍿');
+  }
+  updatePartyBanner();
+  queueRender();
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-party]'); if (b) joinParty(b.dataset.party); });
+
+function newParty(o) {
+  return { ...o, links: new Map(), mic: null, muted: false, cam: null, facing: 'user', timers: [], D: 0.3, lat: 0, n: 0, playing: false, started: false,
+    st: { playing: false, t: 0, dur: 0, at: Date.now() }, startAt: Date.now(), min: false, busy: '',
+    vol: Math.min(1, Math.max(0, +(store.get('bavard.pvol') ?? 1) || 0)) };
+}
+function loadVideo(el, url) {
+  return new Promise((res, rej) => {
+    const end = (ok) => () => { el.removeEventListener('loadeddata', y); el.removeEventListener('error', n); clearTimeout(t); ok ? res() : rej(new Error('video')); };
+    const y = end(true), n = end(false);
+    const t = setTimeout(n, 20000);
+    el.addEventListener('loadeddata', y);
+    el.addEventListener('error', n);
+    el.srcObject = null;
+    el.src = url;
+    el.load();
+  });
+}
+// Images du film : capture directe (Chrome, Edge, Firefox) ; Safari : copie image par image dans un canvas
+async function grabMovieVideo(P) {
+  if (pvSrc.captureStream || pvSrc.mozCaptureStream) {
+    const s = pvSrc.captureStream ? pvSrc.captureStream() : pvSrc.mozCaptureStream();
+    const t = s.getVideoTracks()[0];
+    if (t) return t;
+    return new Promise((res) => {
+      const f = () => { const x = s.getVideoTracks()[0]; if (x) { s.removeEventListener('addtrack', f); res(x); } };
+      s.addEventListener('addtrack', f);
+      setTimeout(() => res(s.getVideoTracks()[0] || null), 4000);
+    });
+  }
+  if (!P.canvas) {
+    const cv = P.canvas = document.createElement('canvas');
+    const g = cv.getContext('2d');
+    const draw = () => {
+      if (party !== P) return;
+      if (pvSrc.videoWidth) {
+        const k = Math.min(1, 1280 / pvSrc.videoWidth);
+        const w = Math.round(pvSrc.videoWidth * k), h = Math.round(pvSrc.videoHeight * k);
+        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+        g.drawImage(pvSrc, 0, 0, w, h);
+      }
+      if (pvSrc.requestVideoFrameCallback) pvSrc.requestVideoFrameCallback(draw); else requestAnimationFrame(draw);
+    };
+    draw();
+  }
+  return P.canvas.captureStream(30).getVideoTracks()[0] || null;
+}
+
+// --- lancer (admin) ---
+function openPartyModal() {
+  if (!isAdmin) { toast('Seuls les admins peuvent lancer une soirée film'); return; }
+  if (party) { openPartyScreen(); return; }
+  if (call) { toast('Raccroche d’abord'); return; }
+  if (!profile.nick) { openProfile(); return; }
+  $('partyFile').value = '';
+  $('partyTitle').value = '';
+  $('partyGo').disabled = true;
+  $('partyFileName').textContent = '📂 Choisir une vidéo (.mp4…)';
+  $('partyModal').hidden = false;
+}
+$('partyBtn').addEventListener('click', openPartyModal);
+$('partyCancel').addEventListener('click', () => { $('partyModal').hidden = true; });
+$('partyModal').addEventListener('click', (e) => { if (e.target === $('partyModal')) $('partyModal').hidden = true; });
+const niceName = (f) => f.name.replace(/\.[^.]+$/, '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+$('partyFile').addEventListener('change', () => {
+  const f = $('partyFile').files[0];
+  $('partyGo').disabled = !f;
+  if (!f) return;
+  $('partyFileName').textContent = `🎞️ ${f.name} · ${fmtSize(f.size)}`;
+  if (!$('partyTitle').value.trim()) $('partyTitle').value = niceName(f);
+});
+$('partyForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = $('partyFile').files[0];
+  if (f) startParty(f, cleanTitle($('partyTitle').value) || niceName(f) || 'Film');
+});
+async function startParty(file, title) {
+  if (party || call) return;
+  $('partyModal').hidden = true;
+  unlockAudio();
+  if (!actx || !window.RTCPeerConnection) { toast('Les soirées film ne marchent pas sur ce navigateur'); return; }
+  const id = toHex(crypto.getRandomValues(new Uint8Array(8)));
+  const P = party = newParty({ id, host: pk, title, role: 'host' });
+  showParty();
+  setBusy('Préparation du film…');
+  P.url = URL.createObjectURL(file);
+  try { await Promise.all([loadVideo(pvSrc, P.url), loadVideo(pvMain, P.url)]); } catch {}
+  if (party !== P) return;
+  if (!pvSrc.videoWidth) { leaveParty(); toast('Ce fichier ne se lit pas dans le navigateur (essaie un .mp4 en H.264)'); return; }
+  // Le son du film part vers les spectateurs par WebAudio, sans sortir des haut-parleurs (l'admin entend sa copie)
+  if (!movieNode) movieNode = actx.createMediaElementSource(pvSrc);
+  P.dest = actx.createMediaStreamDestination();
+  movieNode.connect(P.dest);
+  P.ma = P.dest.stream.getAudioTracks()[0];
+  P.mv = await grabMovieVideo(P);
+  if (party !== P) return;
+  if (!P.mv) { leaveParty(); toast('Diffusion impossible sur ce navigateur (essaie Chrome)'); return; }
+  try { P.mv.contentHint = 'motion'; P.ma.contentHint = 'music'; } catch {}
+  P.movie = new MediaStream([P.mv, P.ma]);
+  try { P.mic = await getMic(); } catch { toast('Micro refusé : tu peux regarder sans parler'); }
+  if (party !== P) { P.mic?.getTracks().forEach((t) => t.stop()); return; }
+  setMyMeter();
+  const evt = sign(KIND_ACTION, { type: 'party', party: id, title, n: profile.nick });
+  parties.set(id, { id, host: pk, title, at: evt.created_at, end: 0 });
+  addAction({ id: evt.id, at: evt.created_at, pk, type: 'party', n: profile.nick, party: id, title });
+  publish(evt).then(() => notifyOthers(evt)).catch(() => toast('Annonce non envoyée (réseau ?)'));
+  sendPresence();
+  pvMain.volume = P.vol;
+  P.busy = '';
+  P.loop = setInterval(partyTick, 200);
+  setMediaSession(true);
+  renderParty();
+  updatePartyBanner();
+}
+// Changer d'épisode sans couper la soirée
+async function changeEpisode(file) {
+  const P = party;
+  if (P?.role !== 'host' || !file) return;
+  hostCmd('pause');
+  const url = URL.createObjectURL(file);
+  setBusy('Chargement de l’épisode…');
+  try { await Promise.all([loadVideo(pvSrc, url), loadVideo(pvMain, url)]); } catch {}
+  if (party !== P) { URL.revokeObjectURL(url); return; }
+  P.busy = '';
+  if (!pvSrc.videoWidth) { toast('Ce fichier ne se lit pas dans le navigateur'); return; }
+  URL.revokeObjectURL(P.url);
+  P.url = url;
+  const old = P.mv;
+  const t = await grabMovieVideo(P);
+  if (party !== P || !t) return;
+  try { t.contentHint = 'motion'; } catch {}
+  P.mv = t;
+  P.movie = new MediaStream([P.mv, P.ma]);
+  for (const L of P.links.values()) L.tr.mv?.sender.replaceTrack(t).catch(() => {});
+  if (old && old !== t) old.stop();
+  P.title = cleanTitle(niceName(file)) || P.title;
+  P.started = false;
+  broadcastSt('ep', pk);
+  setMediaSession(true);
+  renderParty();
+}
+$('pvEp').addEventListener('click', () => { $('pvEpFile').value = ''; $('pvEpFile').click(); });
+$('pvEpFile').addEventListener('change', () => changeEpisode($('pvEpFile').files[0]));
+
+// --- commandes : tout le monde peut mettre pause / reprendre / avancer, l'admin applique et diffuse ---
+function hostCmd(a, by = pk, t = NaN) {
+  const P = party;
+  if (P?.role !== 'host') return;
+  if (a === 'play') {
+    if (pvSrc.ended) { pvSrc.currentTime = 0; pvMain.pause(); pvMain.currentTime = 0; }
+    pvSrc.play().catch(() => {});
+    P.playing = true;
+    P.started = true;
+  } else if (a === 'pause') {
+    pvSrc.pause();
+    // Resynchro à la pause : tout le monde se cale sur la position la plus proche du début
+    // (ma copie, décalée comme chez les spectateurs) ; la diffusion renvoie exactement cette image
+    const x = Math.min(pvSrc.currentTime, P.started && pvMain.currentTime > 0 ? pvMain.currentTime : pvSrc.currentTime);
+    clearTimeout(P.stopT);
+    pvMain.pause();
+    pvSrc.currentTime = x;
+    pvMain.currentTime = x;
+    P.playing = false;
+  } else if (a === 'seek' && Number.isFinite(t)) {
+    const x = Math.max(0, Math.min(t, (pvSrc.duration || t + 1) - 0.2));
+    pvSrc.currentTime = x;
+    // Ma copie repart du même point, après le délai des spectateurs
+    pvMain.pause();
+    pvMain.currentTime = x;
+  } else return;
+  broadcastSt(a, by);
+  flashParty(a, by);
+  renderParty();
+}
+function partyCmd(a, t) {
+  const P = party;
+  if (!P) return;
+  if (P.role === 'host') { hostCmd(a, pk, t); return; }
+  const L = P.links.get(P.host);
+  if (!L?.up) return;
+  linkSend(L, { k: 'cmd', a, t: Number.isFinite(t) ? +t.toFixed(3) : undefined });
+}
+const togglePlay = () => partyCmd(partyPos().playing ? 'pause' : 'play');
+function stMsg(a, by) {
+  const P = party;
+  return { k: 'st', playing: !!P.playing, t: +(pvSrc.currentTime || 0).toFixed(3), dur: pvSrc.duration || 0, title: P.title, a: a || '', by: by || '', n: P.n };
+}
+function broadcastSt(a, by) {
+  const P = party;
+  if (P?.role !== 'host') return;
+  if (a) P.n++;
+  const m = JSON.stringify(stMsg(a, by));
+  for (const L of P.links.values()) linkSendRaw(L, m);
+}
+function onPartySt(d) {
+  const P = party;
+  P.st = { playing: !!d.playing, t: +d.t || 0, dur: +d.dur || 0, at: Date.now() };
+  if (typeof d.title === 'string' && d.title) P.title = cleanTitle(d.title);
+  P.playing = P.st.playing;
+  P.started = P.started || P.st.playing || P.st.t > 0.5;
+  if (d.a === 'ep') P.started = P.st.playing;
+  if (!P.gotSt) { P.gotSt = true; P.lastN = d.n; }
+  else if (d.a && d.n !== P.lastN) { P.lastN = d.n; flashParty(d.a, d.by); }
+  renderParty();
+}
+// Position affichée : l'admin voit sa copie (déjà décalée), un spectateur estime ce qu'il est en train de voir
+function partyPos() {
+  const P = party;
+  if (!P) return { t: 0, dur: 0, playing: false };
+  if (P.role === 'host') return { t: pvMain.currentTime || 0, dur: pvSrc.duration || 0, playing: P.playing };
+  const s = P.st;
+  const t = s.playing ? s.t + (Date.now() - s.at) / 1000 - (P.lat || 0.3) : s.t;
+  return { t: Math.max(0, s.dur ? Math.min(t, s.dur) : t), dur: s.dur, playing: s.playing };
+}
+function partyTick() {
+  const P = party;
+  if (!P) return;
+  P.tick = (P.tick || 0) + 1;
+  if (P.role === 'host') {
+    followSource(P);
+    if (P.tick % 5 === 0) broadcastSt();
+  } else if (P.tick % 10 === 0) reportLatency(P);
+  updatePartyTime();
+}
+// La copie de l'admin suit la diffusion avec exactement le délai des spectateurs (vitesse ajustée en douceur)
+function followSource(P) {
+  const S = pvSrc, V = pvMain, D = P.D;
+  if (V.seeking || S.seeking) return;
+  if (!P.playing || S.paused || S.ended) {
+    const ts = S.currentTime;
+    if (!V.paused) {
+      // Tout le monde s'arrête sur la même image : celle où la diffusion s'est arrêtée
+      const left = ts - V.currentTime;
+      V.playbackRate = 1;
+      clearTimeout(P.stopT);
+      if (left <= 0.03 || left > 3) { V.pause(); V.currentTime = ts; }
+      else P.stopT = setTimeout(() => { if (party === P && pvSrc.paused) { V.pause(); V.currentTime = pvSrc.currentTime; } }, left * 1000);
+    } else if (Math.abs(V.currentTime - ts) > 0.04) V.currentTime = ts;
+    return;
+  }
+  const target = S.currentTime - D;
+  if (V.paused) {
+    if (target >= V.currentTime - 0.02) {
+      if (target - V.currentTime > 0.3) V.currentTime = target;
+      V.playbackRate = 1;
+      V.play().catch(() => {});
+    }
+    return;
+  }
+  const err = V.currentTime - target;
+  if (Math.abs(err) > 1.5) { V.currentTime = Math.max(0, target); return; }
+  const rate = Math.abs(err) < 0.04 ? 1 : 1 - Math.max(-0.08, Math.min(0.08, err * 0.6));
+  if (Math.abs(V.playbackRate - rate) > 0.003) V.playbackRate = rate;
+}
+// Délai réel chez le spectateur : réseau + tampon anti-saccades + décodage
+async function reportLatency(P) {
+  const L = P.links.get(P.host);
+  const rx = L?.tr?.mv?.receiver;
+  if (!L?.up || !rx) return;
+  let jb = 0, n = 0, dec = 0, fr = 0, rtt = 0;
+  try {
+    (await L.pc.getStats()).forEach((s) => {
+      if (s.type === 'inbound-rtp' && s.kind === 'video' && (s.trackIdentifier === rx.track.id || s.mid === L.mids?.mv)) {
+        jb = s.jitterBufferDelay || 0; n = s.jitterBufferEmittedCount || 0; dec = s.totalDecodeTime || 0; fr = s.framesDecoded || 0;
+      }
+      if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' && s.currentRoundTripTime) rtt = s.currentRoundTripTime;
+    });
+  } catch { return; }
+  const p = L.prev;
+  L.prev = { jb, n, dec, fr };
+  if (!p || n <= p.n) return;
+  const d = rtt / 2 + (jb - p.jb) / (n - p.n) + (fr > p.fr ? (dec - p.dec) / (fr - p.fr) : 0.01) + 0.03;
+  if (!(d > 0 && d < 5)) return;
+  P.lat = P.lat ? P.lat * 0.7 + d * 0.3 : d;
+  linkSend(L, { k: 'lat', d: Math.round(P.lat * 1000) });
+}
+function updateD() {
+  const P = party;
+  if (P?.role !== 'host') return;
+  const lats = [...P.links.values()].filter((L) => L.movie && L.up && L.lat).map((L) => L.lat);
+  P.D = lats.length ? Math.max(...lats) : 0.3;
+}
+
+// --- connexions (une par personne : admin ↔ spectateur avec le film, spectateur ↔ spectateur pour la voix) ---
+function linkSendRaw(L, s) { try { if (L.dc?.readyState === 'open') L.dc.send(s); } catch {} }
+function linkSend(L, o) { linkSendRaw(L, JSON.stringify(o)); }
+const myState = () => ({ k: 'me', mute: !!party?.muted || !micTrack(), cam: !!party?.cam });
+function broadcastMe() { if (!party) return; const m = JSON.stringify(myState()); for (const L of party.links.values()) linkSendRaw(L, m); }
+function sendRoster() {
+  const P = party;
+  if (P?.role !== 'host') return;
+  const list = [...P.links.values()].filter((L) => L.up).map((L) => L.pk);
+  for (const L of P.links.values()) linkSend(L, { k: 'roster', list });
+}
+function newLink(peer, offerer, movie) {
+  const L = { pk: peer, offerer, movie, up: false, muted: false, cam: false, tr: {}, mids: null, timers: [], lat: 0 };
+  party.links.set(peer, L);
+  return L;
+}
+async function linkPC(L) {
+  const P = party;
+  const pc = new RTCPeerConnection({ iceServers: await iceServers(), bundlePolicy: 'max-bundle' });
+  L.pc = pc;
+  const dc = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
+  L.dc = dc;
+  dc.onopen = () => {
+    if (party !== P || P.links.get(L.pk) !== L) return;
+    L.up = true;
+    L.timers.forEach(clearTimeout);
+    linkSend(L, myState());
+    if (P.role === 'host') { linkSend(L, stMsg()); sendRoster(); }
+    if (P.role === 'host' || L.pk !== P.host) toast(`🍿 ${who(L.pk).n} a rejoint la soirée`);
+    renderParty();
+  };
+  dc.onmessage = (ev) => onLinkMsg(L, ev.data);
+  dc.onclose = () => dropLink(L, !L.bye);
+  pc.ontrack = (ev) => onLinkTrack(L, ev);
+  pc.onconnectionstatechange = () => {
+    const s = pc.connectionState;
+    if (s === 'failed') dropLink(L, true);
+    else if (s === 'disconnected') { clearTimeout(L.dropT); L.dropT = setTimeout(() => { if (pc.connectionState === 'disconnected') dropLink(L, true); }, 10000); }
+    else if (s === 'connected') clearTimeout(L.dropT);
+  };
+  return pc;
+}
+// Réglages « film » : H.264 (décodé par la puce des téléphones), gros débit, son stéréo haute qualité
+function preferH264(t) {
+  try {
+    const send = RTCRtpSender.getCapabilities?.('video')?.codecs || [];
+    const cs = (RTCRtpReceiver.getCapabilities?.('video')?.codecs || []).filter((c) => send.some((x) => x.mimeType === c.mimeType && (x.sdpFmtpLine || '') === (c.sdpFmtpLine || '')));
+    const ok = (c) => /h264/i.test(c.mimeType) && /packetization-mode=1/.test(c.sdpFmtpLine || '');
+    const h = cs.filter(ok).sort((a, b) => /profile-level-id=42e0/.test(b.sdpFmtpLine) - /profile-level-id=42e0/.test(a.sdpFmtpLine));
+    if (h.length && t.setCodecPreferences) t.setCodecPreferences([...h, ...cs.filter((c) => !ok(c))]);
+  } catch {}
+}
+function tuneSdp(sdp, { stereo, bitrate }) {
+  let na = 0, nv = 0;
+  return sdp.split(/\r\n(?=m=)/).map((sec) => {
+    if (sec.startsWith('m=audio') && ++na === 2 && stereo) {
+      const pt = (sec.match(/a=rtpmap:(\d+) opus\/48000/i) || [])[1];
+      if (!pt) return sec;
+      const add = 'stereo=1;sprop-stereo=1;maxaveragebitrate=256000;usedtx=0';
+      const re = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`);
+      return re.test(sec)
+        ? sec.replace(re, (m, p) => `a=fmtp:${pt} ${p.split(';').filter((x) => x && !/^(stereo|sprop-stereo|maxaveragebitrate|usedtx)=/.test(x.trim())).concat(add).join(';')}`)
+        : sec.replace(new RegExp(`(a=rtpmap:${pt} [^\\r\\n]*)`), `$1\r\na=fmtp:${pt} ${add}`);
+    }
+    if (sec.startsWith('m=video') && ++nv === 2 && bitrate) {
+      const add = 'x-google-start-bitrate=2500;x-google-max-bitrate=8000';
+      for (const [, pt] of sec.matchAll(/a=rtpmap:(\d+) (?:VP8|VP9|H264|AV1)\/90000/gi)) {
+        const re = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`);
+        sec = re.test(sec) ? sec.replace(re, (m, p) => `a=fmtp:${pt} ${p};${add}`) : sec.replace(new RegExp(`(a=rtpmap:${pt} [^\\r\\n]*)`), `$1\r\na=fmtp:${pt} ${add}`);
+      }
+    }
+    return sec;
+  }).join('\r\n');
+}
+async function tuneSenders(L) {
+  const set = async (s, f) => { if (!s) return; try { const p = s.getParameters(); if (!p.encodings?.length) p.encodings = [{}]; f(p); await s.setParameters(p); } catch {} };
+  const h = pvSrc.videoHeight || 1080;
+  await set(L.tr.mv?.sender, (p) => Object.assign(p.encodings[0], { maxBitrate: 8000000, maxFramerate: 60, priority: 'high', networkPriority: 'high', scaleResolutionDownBy: h > 1080 ? h / 1080 : 1 }));
+  await set(L.tr.mv?.sender, (p) => { p.degradationPreference = 'maintain-framerate'; });
+  await set(L.tr.ma?.sender, (p) => Object.assign(p.encodings[0], { maxBitrate: 256000, priority: 'high', networkPriority: 'high' }));
+}
+async function linkOffer(L) {
+  const P = party;
+  const pc = await linkPC(L);
+  if (party !== P || P.links.get(L.pk) !== L) { pc.close(); return; }
+  L.tr.mic = pc.addTransceiver(micTrack() || 'audio', { direction: 'sendrecv', streams: P.mic ? [P.mic] : [] });
+  L.tr.cam = pc.addTransceiver(P.cam || 'video', { direction: 'sendrecv' });
+  if (L.movie) {
+    L.tr.mv = pc.addTransceiver(P.mv, { direction: 'sendonly', streams: [P.movie] });
+    L.tr.ma = pc.addTransceiver(P.ma, { direction: 'sendonly', streams: [P.movie] });
+    preferH264(L.tr.mv);
+  }
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription({ type: 'offer', sdp: L.movie ? tuneSdp(offer.sdp, { stereo: true }) : offer.sdp });
+  L.mids = {};
+  for (const k in L.tr) L.mids[k] = L.tr[k].mid;
+  await gathered(pc);
+  if (party !== P || P.links.get(L.pk) !== L) return;
+  signal(L.pk, { t: 'poffer', p: P.id, sdp: pc.localDescription.sdp, mids: L.mids });
+  L.timers.push(setTimeout(() => { if (!L.up) dropLink(L, true); }, 25000));
+}
+async function linkAnswer(L, sdp, mids) {
+  const P = party;
+  const pc = await linkPC(L);
+  if (party !== P || P.links.get(L.pk) !== L) { pc.close(); return; }
+  L.mids = mids;
+  await pc.setRemoteDescription({ type: 'offer', sdp });
+  for (const t of pc.getTransceivers()) {
+    const role = Object.keys(mids).find((k) => mids[k] === t.mid);
+    if (!role) continue;
+    L.tr[role] = t;
+    if (role === 'mic') { t.direction = 'sendrecv'; await t.sender.replaceTrack(micTrack()); }
+    else if (role === 'cam') { t.direction = 'sendrecv'; if (P.cam) await t.sender.replaceTrack(P.cam); }
+    else {
+      t.direction = 'recvonly';
+      // Tampon un peu plus large pour le film : zéro saccade (le décalage est compensé chez l'admin)
+      try { t.receiver.jitterBufferTarget = 400; } catch {}
+      try { t.receiver.playoutDelayHint = 0.4; } catch {}
+    }
+  }
+  const ans = await pc.createAnswer();
+  await pc.setLocalDescription({ type: 'answer', sdp: L.movie ? tuneSdp(ans.sdp, { stereo: true }) : ans.sdp });
+  await gathered(pc);
+  if (party !== P || P.links.get(L.pk) !== L) return;
+  signal(L.pk, { t: 'panswer', p: P.id, sdp: pc.localDescription.sdp });
+  L.timers.push(setTimeout(() => { if (!L.up) dropLink(L, true); }, 25000));
+}
+async function onPartySignal(from, d) {
+  if (!PARTY_RE.test(d.p) || from === pk) return;
+  const P = party;
+  if (d.t === 'pjoin') {
+    if (P?.role !== 'host' || P.id !== d.p) { signal(from, { t: 'pno', p: d.p }); return; }
+    const old = P.links.get(from);
+    if (old) dropLink(old, false, true);
+    const L = newLink(from, true, true);
+    try { await linkOffer(L); } catch { dropLink(L, true, true); }
+    return;
+  }
+  if (!P || P.id !== d.p) return;
+  if (d.t === 'pno') { if (P.role === 'viewer' && from === P.host) leaveParty('Cette soirée film est terminée'); return; }
+  if (d.t === 'poffer' && typeof d.sdp === 'string' && d.mids && typeof d.mids === 'object') {
+    if (P.role === 'host') return;
+    const old = P.links.get(from);
+    if (old) dropLink(old, false, true);
+    const L = newLink(from, false, from === P.host);
+    try { await linkAnswer(L, d.sdp, d.mids); } catch { dropLink(L, true); }
+  } else if (d.t === 'panswer' && typeof d.sdp === 'string') {
+    const L = P.links.get(from);
+    if (!L?.offerer || L.answered || !L.pc) return;
+    L.answered = true;
+    await L.pc.setRemoteDescription({ type: 'answer', sdp: L.movie ? tuneSdp(d.sdp, { stereo: true, bitrate: true }) : d.sdp });
+    if (L.movie) tuneSenders(L);
+  }
+}
+function onLinkTrack(L, ev) {
+  const P = party;
+  if (!P || P.links.get(L.pk) !== L) return;
+  const mids = L.mids || {};
+  const role = Object.keys(mids).find((k) => mids[k] === ev.transceiver?.mid);
+  const t = ev.track;
+  if (role === 'mic') {
+    if (!L.audio) { L.audio = document.createElement('audio'); L.audio.autoplay = true; L.audio.setAttribute('playsinline', ''); $('pvAudios').append(L.audio); }
+    L.audio.srcObject = new MediaStream([t]);
+    L.audio.play().catch(() => {});
+    L.meter?.stop();
+    L.meter = meter(t, (on) => setSpeaking(L.pk, on));
+  } else if (role === 'cam') {
+    L.camStream = new MediaStream([t]);
+    renderPeople();
+  } else if ((role === 'mv' || role === 'ma') && P.role === 'viewer') {
+    P.rm = P.rm || new MediaStream();
+    P.rm.getTracks().filter((x) => x.kind === t.kind).forEach((x) => P.rm.removeTrack(x));
+    P.rm.addTrack(t);
+    if (pvMain.srcObject !== P.rm) { pvMain.removeAttribute('src'); pvMain.srcObject = P.rm; }
+    pvMain.volume = P.vol ?? 1;
+    pvMain.play().then(() => { P.needTap = false; renderParty(); }).catch(() => { P.needTap = true; renderParty(); });
+  }
+}
+function onLinkMsg(L, raw) {
+  const P = party;
+  const d = parseJson(raw);
+  if (!d || !P || P.links.get(L.pk) !== L) return;
+  if (d.k === 'me') { L.muted = !!d.mute; L.cam = !!d.cam; renderPeople(); }
+  else if (d.k === 're' && PARTY_REACTS.includes(d.e)) floatReact(d.e);
+  else if (d.k === 'st' && P.role === 'viewer' && L.pk === P.host) onPartySt(d);
+  else if (d.k === 'roster' && P.role === 'viewer' && L.pk === P.host && Array.isArray(d.list)) onRoster(d.list);
+  else if (d.k === 'cmd' && P.role === 'host' && ['play', 'pause', 'seek'].includes(d.a)) hostCmd(d.a, L.pk, +d.t);
+  else if (d.k === 'lat' && P.role === 'host') { L.lat = Math.max(0.03, Math.min(2.5, (+d.d || 0) / 1000)); updateD(); }
+  else if (d.k === 'end' && L.pk === P.host) leaveParty('La soirée film est terminée 🍿');
+  else if (d.k === 'bye') { L.bye = true; dropLink(L); }
+}
+// Les spectateurs se connectent aussi entre eux pour se parler (le plus « petit » identifiant appelle l'autre)
+function onRoster(list) {
+  const P = party;
+  for (const p of list) {
+    if (!isId(p) || p === pk || p === P.host || P.links.has(p)) continue;
+    if (pk < p) { const L = newLink(p, true, false); linkOffer(L).catch(() => dropLink(L, true, true)); }
+  }
+}
+function dropLink(L, failed = false, silent = false) {
+  const P = party;
+  if (!P || P.links.get(L.pk) !== L) return;
+  P.links.delete(L.pk);
+  L.timers.forEach(clearTimeout);
+  clearTimeout(L.dropT);
+  L.meter?.stop();
+  try { L.dc?.close(); } catch {}
+  try { L.pc?.close(); } catch {}
+  if (L.audio) { L.audio.srcObject = null; L.audio.remove(); }
+  if (P.role === 'viewer' && L.pk === P.host && !silent) { leaveParty(L.up ? (failed ? 'Connexion à la soirée perdue' : 'La soirée film est terminée 🍿') : 'Impossible de rejoindre (réseau trop restrictif ?)'); return; }
+  if (P.role === 'host') { sendRoster(); updateD(); }
+  if (L.up && !silent) toast(`${who(L.pk).n} a quitté la soirée`);
+  renderParty();
+}
+
+// --- rejoindre / quitter ---
+async function joinParty(id) {
+  const p = parties.get(id);
+  if (party?.id === id) { openPartyScreen(); return; }
+  if (!p || !partyLive(p)) { toast('Cette soirée film est terminée'); updatePartyBanner(); return; }
+  if (party) { toast('Tu es déjà dans une soirée film'); return; }
+  if (call) { toast('Raccroche d’abord pour rejoindre la soirée'); return; }
+  if (!profile.nick) { openProfile(); return; }
+  if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) { toast('Les soirées film ne marchent pas sur ce navigateur'); return; }
+  unlockAudio();
+  if (rec.state !== 'idle') recStop(false);
+  vp.audio.pause();
+  const P = party = newParty({ id, host: p.host, title: p.title, role: 'viewer' });
+  // Débloque la lecture du son sur iPhone (doit se faire pendant le clic)
+  pvMain.muted = false;
+  pvMain.play().catch(() => {});
+  showParty();
+  renderParty();
+  iceServers();
+  try { P.mic = await getMic(); } catch { toast('Micro refusé : tu peux regarder sans parler'); }
+  if (party !== P) { P.mic?.getTracks().forEach((t) => t.stop()); return; }
+  setMyMeter();
+  signal(p.host, { t: 'pjoin', p: id });
+  P.timers.push(setTimeout(() => { if (party === P && !P.links.get(P.host)?.up) leaveParty('Impossible de rejoindre (soirée finie ou réseau trop restrictif)'); }, 35000));
+  P.loop = setInterval(partyTick, 200);
+  setMediaSession(true);
+  renderParty();
+  updatePartyBanner();
+}
+function leaveParty(msg) {
+  const P = party;
+  if (!P) return;
+  party = null;
+  if (P.role === 'host') {
+    for (const L of P.links.values()) linkSend(L, { k: 'end' });
+    const dur = Math.round((Date.now() - P.startAt) / 1000);
+    if (parties.has(P.id)) {
+      const evt = sign(KIND_ACTION, { type: 'partyend', party: P.id, dur, title: P.title, n: profile.nick });
+      parties.get(P.id).end = { at: evt.created_at, dur };
+      publish(evt).catch(() => {});
+    }
+  } else for (const L of P.links.values()) linkSend(L, { k: 'bye' });
+  P.timers.forEach(clearTimeout);
+  clearInterval(P.loop);
+  clearTimeout(P.stopT);
+  // Laisse partir les derniers messages avant de couper
+  setTimeout(() => { for (const L of P.links.values()) { try { L.pc?.close(); } catch {} } }, 400);
+  for (const L of P.links.values()) { L.timers.forEach(clearTimeout); clearTimeout(L.dropT); L.meter?.stop(); if (L.audio) { L.audio.srcObject = null; L.audio.remove(); } }
+  P.meter?.stop();
+  P.mic?.getTracks().forEach((t) => t.stop());
+  P.cam?.stop();
+  P.mv?.stop();
+  if (P.dest && movieNode) { try { movieNode.disconnect(P.dest); } catch {} }
+  for (const el of [pvSrc, pvMain]) { el.pause(); el.playbackRate = 1; el.srcObject = null; el.removeAttribute('src'); el.load(); }
+  if (P.url) URL.revokeObjectURL(P.url);
+  if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  setMediaSession(false);
+  $('pvPeople').innerHTML = '';
+  $('partyScreen').hidden = true;
+  $('partyScreen').classList.remove('mini', 'idle');
+  sendPresence();
+  updatePartyBanner();
+  queueRender();
+  if (msg) toast(msg);
+}
+function setMyMeter() {
+  const P = party;
+  if (!P) return;
+  P.meter?.stop();
+  P.meter = meter(micTrack(), (on) => setSpeaking(pk, on));
+}
+async function partyMic() {
+  const P = party;
+  if (!P) return;
+  if (!P.mic) {
+    let s;
+    try { s = await getMic(); } catch { toast('Micro refusé : autorise le micro pour ce site'); return; }
+    if (party !== P) { s.getTracks().forEach((t) => t.stop()); return; }
+    P.mic = s;
+    P.muted = false;
+    for (const L of P.links.values()) L.tr.mic?.sender.replaceTrack(micTrack()).catch(() => {});
+    setMyMeter();
+  } else {
+    P.muted = !P.muted;
+    P.mic.getAudioTracks().forEach((t) => { t.enabled = !P.muted; });
+  }
+  broadcastMe();
+  renderParty();
+}
+async function partyCam(flip = false) {
+  const P = party;
+  if (!P) return;
+  let t = null;
+  if (flip || !P.cam) {
+    if (flip) P.facing = P.facing === 'environment' ? 'user' : 'environment';
+    P.cam?.stop();
+    try { t = (await getCam(P.facing, true)).getVideoTracks()[0]; } catch { toast('Caméra refusée : autorise la caméra pour ce site'); }
+    if (party !== P) { t?.stop(); return; }
+    if (t) countCams().then(() => { if (party === P) renderParty(); });
+  } else P.cam.stop();
+  P.cam = t;
+  for (const L of P.links.values()) L.tr.cam?.sender.replaceTrack(t).catch(() => {});
+  broadcastMe();
+  renderParty();
+}
+function sendReact(e) {
+  if (!party || !PARTY_REACTS.includes(e)) return;
+  const m = JSON.stringify({ k: 're', e });
+  for (const L of party.links.values()) linkSendRaw(L, m);
+  floatReact(e);
+}
+
+// --- écran de la soirée ---
+function showParty() {
+  const s = $('partyScreen');
+  s.hidden = false;
+  s.classList.remove('mini');
+  s.classList.toggle('host', party?.role === 'host');
+  $('pvReacts').innerHTML = PARTY_REACTS.map((e) => `<button type="button" data-pvr="${e}" title="Réagir ${e}">${e}</button>`).join('');
+  $('pvVol').value = party?.vol ?? 1;
+  pvWake();
+}
+function openPartyScreen() { if (!party) return; party.min = false; $('partyScreen').classList.remove('mini'); $('partyScreen').hidden = false; pvWake(); }
+function setPartyWait(t) { const w = $('pvWait'); if (w.textContent !== t) w.textContent = t; w.hidden = !t; }
+function setBusy(t) { if (!party) return; party.busy = t; renderParty(); }
+function renderParty() {
+  const P = party;
+  if (!P) return;
+  const hostU = who(P.host);
+  const n = [...P.links.values()].filter((L) => L.up).length;
+  const viewers = P.role === 'host' ? n : Math.max(0, n - 1) + 1;
+  $('pvTitle').textContent = P.title;
+  $('pvSub').textContent = P.role === 'host' ? `Tu diffuses · ${n} spectateur${n > 1 ? 's' : ''}` : `Soirée de ${hostU.n} · ${viewers} spectateur${viewers > 1 ? 's' : ''}`;
+  const pos = partyPos();
+  const muted = P.muted || !micTrack();
+  $('pvMic').innerHTML = muted ? ICON.micOff : ICON.mic;
+  $('pvMic').classList.toggle('off', muted);
+  $('pvMic').title = muted ? 'Rallumer mon micro (M)' : 'Couper mon micro (M)';
+  $('pvCam').innerHTML = P.cam ? ICON.video : ICON.videoOff;
+  $('pvCam').classList.toggle('lit', !!P.cam);
+  $('pvFlip').hidden = !(P.cam && camCount > 1);
+  $('pvEp').hidden = P.role !== 'host';
+  $('pvLeave').textContent = P.role === 'host' ? 'Terminer' : 'Quitter';
+  $('pvPip').hidden = !document.pictureInPictureEnabled;
+  // Message au centre de l'écran
+  let wait = '';
+  const hostLink = P.links.get(P.host);
+  if (P.role === 'viewer' && !hostLink?.up) wait = 'Connexion à la soirée…';
+  else if (P.role === 'viewer' && P.needTap) wait = '🔊 Touche l’écran pour lancer le son';
+  else if (!P.started && !pos.playing) wait = P.role === 'host' ? (n ? `${n} personne${n > 1 ? 's' : ''} prête${n > 1 ? 's' : ''} · appuie sur ▶ pour lancer` : 'En attente des spectateurs… appuie sur ▶ quand tout le monde est là') : `${hostU.n} va lancer le film…`;
+  setPartyWait(P.busy || wait);
+  renderPeople();
+  updatePartyTime();
+}
+function updatePartyTime() {
+  const P = party;
+  if (!P) return;
+  const { t, dur, playing } = partyPos();
+  if (!P.dragging) {
+    $('pvSeek').value = dur ? Math.round((t / dur) * 1000) : 0;
+    $('pvTime').textContent = fmtTime(t);
+  }
+  $('pvDur').textContent = fmtTime(dur);
+  $('pvSeek').style.setProperty('--p', `${dur ? (($('pvSeek').value / 10)) : 0}%`);
+  const icon = playing ? 'pause' : 'play';
+  if ($('pvPlay').dataset.i !== icon) {
+    $('pvPlay').dataset.i = icon;
+    $('pvPlay').innerHTML = ICON[icon];
+    $('pvPlay').title = playing ? 'Pause pour tout le monde (Espace)' : 'Lecture pour tout le monde (Espace)';
+  }
+  $('partyScreen').classList.toggle('paused', !!P.started && !playing);
+}
+function renderPeople() {
+  const P = party;
+  if (!P) return;
+  const box = $('pvPeople');
+  const ids = [pk, ...[...P.links.values()].filter((L) => L.up).map((L) => L.pk)];
+  for (const el of [...box.children]) if (!ids.includes(el.dataset.tile)) el.remove();
+  for (const p of ids) {
+    const L = P.links.get(p);
+    let el = box.querySelector(`[data-tile="${p}"]`);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'pv-tile';
+      el.dataset.tile = p;
+      el.innerHTML = '<video autoplay playsinline muted></video><div class="pv-av"></div><i class="pv-mute"></i><span class="pv-name"></span>';
+      el.querySelector('.pv-mute').innerHTML = ICON.micOff;
+      box.append(el);
+    }
+    const u = who(p);
+    const me = p === pk;
+    let src = null;
+    if (me && P.cam) {
+      if (P.camStream?.getVideoTracks()[0] !== P.cam) P.camStream = new MediaStream([P.cam]);
+      src = P.camStream;
+    } else if (!me && L?.cam && L.camStream) src = L.camStream;
+    const v = el.querySelector('video');
+    if (v.srcObject !== src) { v.srcObject = src; if (src) v.play().catch(() => {}); }
+    el.classList.toggle('cam', !!src);
+    el.classList.toggle('mirror', me && P.facing !== 'environment');
+    el.classList.toggle('muted', me ? (P.muted || !micTrack()) : !!L?.muted);
+    el.classList.toggle('is-host', p === P.host);
+    const key = `${u.n}|${u.img ? u.img.length : ''}|${u.e}|${u.c}|${u.fr}`;
+    if (el.dataset.k !== key) {
+      el.dataset.k = key;
+      el.querySelector('.pv-av').innerHTML = avatarHtml({ ...u, pk: '', fr: '' }, 'sm');
+      el.querySelector('.pv-name').textContent = me ? 'Toi' : u.n;
+    }
+  }
+}
+function setSpeaking(p, on) { $('pvPeople').querySelector(`[data-tile="${p}"]`)?.classList.toggle('speaking', on); }
+function flashParty(a, by) {
+  const name = by === pk ? 'Tu as' : `${who(by).n} a`;
+  const txt = { play: `${name} lancé le film`, pause: `${name} mis pause`, seek: `${name} déplacé le film`, ep: 'Nouvel épisode 🍿', ended: 'Fin 🍿' }[a];
+  if (!txt) return;
+  const f = $('pvFlash');
+  f.querySelector('i').innerHTML = a === 'pause' ? ICON.pause : a === 'play' ? ICON.play : a === 'seek' ? ICON.fwd : '🎬';
+  f.querySelector('span').textContent = txt;
+  f.classList.remove('show');
+  void f.offsetWidth;
+  f.classList.add('show');
+}
+function floatReact(e) {
+  const box = $('pvFloats');
+  if (box.childElementCount > 30) return;
+  const el = document.createElement('span');
+  el.className = 'pv-float';
+  el.textContent = e;
+  el.style.left = `${62 + Math.random() * 28}%`;
+  el.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 90)}px`);
+  box.append(el);
+  setTimeout(() => el.remove(), 2800);
+}
+// Les contrôles disparaissent pendant le film et reviennent au moindre mouvement
+let pvIdleT = 0;
+function pvWake() {
+  const s = $('partyScreen');
+  s.classList.remove('idle');
+  clearTimeout(pvIdleT);
+  pvIdleT = setTimeout(() => { if (party && !party.min && partyPos().playing && !party.dragging) s.classList.add('idle'); }, 3500);
+}
+function setMediaSession(on) {
+  const ms = navigator.mediaSession;
+  if (!ms) return;
+  const h = { play: () => partyCmd('play'), pause: () => partyCmd('pause'), seekbackward: () => partyCmd('seek', partyPos().t - 10), seekforward: () => partyCmd('seek', partyPos().t + 10) };
+  for (const a in h) { try { ms.setActionHandler(a, on ? h[a] : null); } catch {} }
+  try { ms.metadata = on && party ? new MediaMetadata({ title: party.title, artist: 'Soirée film · Bavard' }) : null; } catch {}
+}
+$('partyScreen').addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') pvWake(); });
+$('partyScreen').addEventListener('pointerdown', (e) => {
+  if (!party) return;
+  if (party.min) { e.preventDefault(); openPartyScreen(); return; }
+  const wasIdle = $('partyScreen').classList.contains('idle');
+  pvWake();
+  if (party.needTap) { pvMain.play().then(() => { party.needTap = false; renderParty(); }).catch(() => {}); return; }
+  // Toucher la vidéo : affiche les contrôles (et sur ordi, un clic met pause)
+  if (e.target.closest('#pvStage') && !wasIdle && e.pointerType === 'mouse' && e.button === 0) togglePlay();
+});
+for (const [id, ic] of [['pvBack', 'back'], ['pvFwd', 'fwd'], ['pvFlip', 'flip'], ['pvEp', 'folder'], ['pvPip', 'pip'], ['pvFull', 'full'], ['pvMin', 'down']]) $(id).innerHTML = ICON[ic];
+$('pvStage').addEventListener('dblclick', () => $('pvFull').click());
+$('pvPlay').addEventListener('click', togglePlay);
+$('pvBack').addEventListener('click', () => partyCmd('seek', partyPos().t - 10));
+$('pvFwd').addEventListener('click', () => partyCmd('seek', partyPos().t + 10));
+$('pvMic').addEventListener('click', partyMic);
+$('pvCam').addEventListener('click', () => partyCam(false));
+$('pvFlip').addEventListener('click', () => partyCam(true));
+$('pvReacts').addEventListener('click', (e) => { const b = e.target.closest('[data-pvr]'); if (b) sendReact(b.dataset.pvr); });
+$('pvSeek').addEventListener('input', () => {
+  if (!party) return;
+  party.dragging = true;
+  const { dur } = partyPos();
+  $('pvTime').textContent = fmtTime(($('pvSeek').value / 1000) * dur);
+  $('pvSeek').style.setProperty('--p', `${$('pvSeek').value / 10}%`);
+  pvWake();
+});
+$('pvSeek').addEventListener('change', () => {
+  if (!party) return;
+  party.dragging = false;
+  const { dur } = partyPos();
+  if (dur) partyCmd('seek', ($('pvSeek').value / 1000) * dur);
+});
+$('pvVol').addEventListener('input', () => {
+  const v = +$('pvVol').value;
+  pvMain.volume = v;
+  if (party) party.vol = v;
+  store.set('bavard.pvol', String(v));
+});
+$('pvMin').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!party) return;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  party.min = true;
+  $('partyScreen').classList.add('mini');
+  $('partyScreen').classList.remove('idle');
+});
+$('pvLeave').addEventListener('click', () => {
+  if (!party) return;
+  if (party.role === 'host' && [...party.links.values()].some((L) => L.up) && !confirm('Terminer la soirée film pour tout le monde ?')) return;
+  leaveParty(party.role === 'host' ? 'Soirée film terminée' : '');
+});
+$('pvPip').addEventListener('click', () => {
+  if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+  else pvMain.requestPictureInPicture?.().catch(() => toast('Image dans l’image indisponible'));
+});
+$('pvFull').addEventListener('click', () => {
+  const s = $('partyScreen');
+  if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  const go = s.requestFullscreen ? s.requestFullscreen() : s.webkitRequestFullscreen ? Promise.resolve(s.webkitRequestFullscreen()) : null;
+  if (!go) { pvMain.webkitEnterFullscreen?.(); return; }
+  go.then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => pvMain.webkitEnterFullscreen?.());
+});
+pvSrc.addEventListener('ended', () => { if (party?.role === 'host' && party.playing) { party.playing = false; broadcastSt('ended', pk); flashParty('ended', pk); renderParty(); } });
+document.addEventListener('keydown', (e) => {
+  if (!party || party.min || $('partyScreen').hidden || e.target.closest?.('input, textarea, [contenteditable]')) return;
+  const k = e.key.toLowerCase();
+  if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay(); }
+  else if (k === 'arrowleft') { e.preventDefault(); partyCmd('seek', partyPos().t - 10); }
+  else if (k === 'arrowright') { e.preventDefault(); partyCmd('seek', partyPos().t + 10); }
+  else if (k === 'f') $('pvFull').click();
+  else if (k === 'm') partyMic();
+  else return;
+  pvWake();
+});
+// Sur téléphone, le navigateur peut couper la vidéo en arrière-plan : on la relance au retour
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !party) return;
+  if (party.role === 'viewer' && pvMain.srcObject && pvMain.paused) pvMain.play().catch(() => {});
+});
 
 // ---------- son des messages ----------
 let soundOn = store.get('bavard.sound') !== '0';
@@ -2503,6 +3569,7 @@ function startChat(h) {
   isAdmin = h === ADMIN_HASH;
   $('adminBadge').hidden = !isAdmin;
   $('exportBtn').hidden = !isAdmin;
+  $('partyBtn').hidden = !isAdmin;
   connect();
   initPush();
   if (profile.nick) { sendPresence(); sendProfile(); } else openProfile();

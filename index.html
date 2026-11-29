@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Caveat:wght@400;700&family=Special+Elite&family=VT323&family=MedievalSharp&family=Playfair+Display:wght@400;700&family=Comic+Neue:wght@400;700&family=Orbitron:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Creepster&family=JetBrains+Mono:wght@400;700&family=Lobster&family=Bangers&family=Press+Start+2P&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Bebas+Neue&family=Rubik+Glitch&family=Cinzel:wght@400;700&family=Rye&family=Fredoka:wght@400;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
   <link rel="icon" id="favicon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -31,6 +31,8 @@
         </div>
         <div class="head-actions">
           <button type="button" class="head-btn icon" id="callBtn" data-label="Appel vocal" title="Appel vocal"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></button>
+          <button type="button" class="head-btn icon" id="videoBtn" data-label="Appel vidéo" title="Appel vidéo"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="m16 10.5 6-3.5v10l-6-3.5"/></svg></button>
+          <button type="button" class="head-btn icon" id="partyBtn" data-label="Soirée film" title="Lancer une soirée film (admin)" hidden><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2.5"/><path d="M7 3v18M17 3v18M2 8h5M2 12h5M2 16h5M17 8h5M17 12h5M17 16h5"/></svg></button>
           <button type="button" class="head-btn icon" id="searchBtn" data-label="Rechercher" title="Rechercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button>
           <button type="button" class="head-btn icon" id="galleryBtn" data-label="Médias" title="Photos et GIF envoyés"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
           <button type="button" class="head-btn icon" id="settingsBtn" data-label="Mon profil" title="Mon profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -45,6 +47,7 @@
         <button class="head-btn" id="membersBtn" type="button" title="Membres"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span id="onlineCount">0</span></button>
       </header>
 
+      <div class="party-banner" id="partyBanner" hidden></div>
       <div class="messages" id="messages" aria-live="polite">
         <div class="empty"><div class="empty-emoji">👋</div><p>Chargement des messages…</p></div>
       </div>
@@ -185,22 +188,80 @@
   <!-- Appel vocal -->
   <div class="call-screen" id="callScreen" hidden>
     <div class="call-bg" id="callBg"></div>
+    <video class="call-remote" id="callRemote" autoplay playsinline muted></video>
+    <div class="call-shade"></div>
+    <video class="call-local" id="callLocal" autoplay playsinline muted></video>
     <button type="button" class="call-min" id="callMin">⌄ Réduire</button>
     <div class="call-center">
       <div class="call-avatar" id="callAvatar"></div>
       <h2 id="callName"></h2>
       <p id="callState"></p>
+      <p class="call-flag" id="callFlag" hidden></p>
     </div>
     <div class="call-actions" id="callActions"></div>
   </div>
   <button type="button" class="call-bar" id="callBar" hidden><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg><span id="callBarText"></span><span class="call-bar-hang" id="callBarHang">Raccrocher</span></button>
   <audio id="callAudio" autoplay playsinline></audio>
 
+  <!-- Soirée film : lancement (admin) -->
+  <div class="modal" id="partyModal" hidden>
+    <form class="card party-card" id="partyForm">
+      <div class="card-emoji">🎬</div>
+      <h2>Soirée film</h2>
+      <p>Choisis un épisode ou un film sur ton appareil. Ton navigateur le diffuse en direct à tous ceux qui rejoignent, avec un appel de groupe : rien n’est mis en ligne, ça démarre tout de suite.</p>
+      <label class="pf-file"><input type="file" id="partyFile" accept="video/*,.mp4,.m4v,.mkv,.webm,.mov"><span id="partyFileName">📂 Choisir une vidéo (.mp4…)</span></label>
+      <input id="partyTitle" maxlength="80" placeholder="Titre (ex. : Saison 1 · Épisode 3)" autocomplete="off">
+      <small>🎧 Mettez des écouteurs pour éviter l’écho, et garde cet onglet ouvert pendant la soirée.</small>
+      <div class="gift-actions">
+        <button type="button" class="ghost-btn" id="partyCancel">Annuler</button>
+        <button type="submit" class="primary" id="partyGo" disabled>Lancer la soirée</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Soirée film : écran -->
+  <div class="party-screen" id="partyScreen" hidden>
+    <div class="pv-stage" id="pvStage">
+      <video id="pvMain" playsinline preload="auto"></video>
+      <video id="pvSrc" class="pv-src" playsinline preload="auto"></video>
+      <div class="pv-wait" id="pvWait" hidden></div>
+      <div class="pv-pause"><svg viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="currentColor" stroke="none"/></svg>En pause</div>
+      <div class="pv-flash" id="pvFlash"><i></i><span></span></div>
+      <div class="pv-floats" id="pvFloats"></div>
+    </div>
+    <div class="pv-top">
+      <button type="button" class="pv-btn" id="pvMin" title="Réduire (revenir au chat)"></button>
+      <div class="pv-title"><b id="pvTitle"></b><small id="pvSub"></small></div>
+      <button type="button" class="pv-leave" id="pvLeave">Quitter</button>
+    </div>
+    <div class="pv-people" id="pvPeople"></div>
+    <div class="pv-bottom">
+      <div class="pv-reacts" id="pvReacts"></div>
+      <div class="pv-seek"><span id="pvTime">0:00</span><input type="range" id="pvSeek" min="0" max="1000" step="1" value="0" aria-label="Position dans le film"><span id="pvDur">0:00</span></div>
+      <div class="pv-ctrls">
+        <button type="button" class="pv-btn" id="pvBack" title="Reculer de 10 s (←)"></button>
+        <button type="button" class="pv-btn big" id="pvPlay"></button>
+        <button type="button" class="pv-btn" id="pvFwd" title="Avancer de 10 s (→)"></button>
+        <span class="pv-gap"></span>
+        <button type="button" class="pv-btn" id="pvMic"></button>
+        <button type="button" class="pv-btn" id="pvCam" title="Ma caméra"></button>
+        <button type="button" class="pv-btn" id="pvFlip" title="Retourner la caméra" hidden></button>
+        <span class="pv-sp"></span>
+        <input type="range" class="pv-vol" id="pvVol" min="0" max="1" step="0.05" value="1" title="Volume du film" aria-label="Volume du film">
+        <button type="button" class="pv-btn" id="pvEp" title="Changer d’épisode" hidden></button>
+        <button type="button" class="pv-btn" id="pvPip" title="Image dans l’image"></button>
+        <button type="button" class="pv-btn" id="pvFull" title="Plein écran (F)"></button>
+      </div>
+    </div>
+    <input type="file" id="pvEpFile" accept="video/*,.mp4,.m4v,.mkv,.webm,.mov" hidden>
+    <div id="pvAudios" hidden></div>
+  </div>
+
   <!-- Qui appeler ? -->
   <div class="modal" id="callPick" hidden>
     <div class="card">
       <div class="card-emoji">📞</div>
-      <h2>Appeler qui ?</h2>
+      <h2 id="callPickTitle">Appeler qui ?</h2>
       <div class="call-pick-list" id="callPickList"></div>
       <button type="button" class="ghost-btn" id="callPickClose">Annuler</button>
     </div>
@@ -263,6 +324,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=23"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>

@@ -217,8 +217,10 @@ export default {
       const ACTIONS = {
         kiss: { title: '💋 Bisou !', body: `${nick} t'a fait un bisou` },
         gift: { title: '🎁 Un cadeau t\'attend !', body: `${nick} t'a envoyé un cadeau. Viens l'ouvrir !` },
-        call: { title: '📞 Appel vocal', body: `${nick} t'appelle… Ouvre Bavard pour répondre`, call: true },
-        callend: { title: '📵 Appel manqué', body: `Appel manqué de ${nick}` },
+        call: d.v ? { title: '📹 Appel vidéo', body: `${nick} t'appelle en vidéo… Ouvre Bavard pour répondre`, call: true }
+          : { title: '📞 Appel vocal', body: `${nick} t'appelle… Ouvre Bavard pour répondre`, call: true },
+        callend: { title: d.v ? '📵 Appel vidéo manqué' : '📵 Appel manqué', body: `Appel manqué de ${nick}` },
+        party: { title: '🎬 Soirée film', body: `${nick} lance « ${String(d.title || 'un film').slice(0, 80)} » — viens regarder !` },
       };
       if (isAction && (!ACTIONS[d.type] || (d.type === 'callend' && d.st !== 'missed'))) return json(req, { error: 'action' }, 400);
       const payload = isAction ? JSON.stringify({ ...ACTIONS[d.type], url: SITE, id: e.id }) : JSON.stringify({
@@ -230,7 +232,8 @@ export default {
 
       const subs = await getSubs(env);
       // Bisou / cadeau : seulement la personne visée. Message : tout le monde sauf l'auteur.
-      const targets = Object.entries(subs).filter(([, s]) => s.pk !== e.pubkey && (!isAction || s.pk === d.to));
+      // Soirée film : tout le monde est prévenu
+      const targets = Object.entries(subs).filter(([, s]) => s.pk !== e.pubkey && (!isAction || d.type === 'party' || s.pk === d.to));
       const results = await Promise.all(targets.map(async ([endpoint, s]) => {
         try { return [endpoint, await sendPush({ endpoint, ...s }, payload, env)]; } catch { return [endpoint, 0]; }
       }));
