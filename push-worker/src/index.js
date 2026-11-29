@@ -5,7 +5,7 @@
 //                                   une notification Web Push à tous les autres appareils
 import { verifyEvent } from 'nostr-tools/pure';
 
-const ROOM = 'bavard-global-chat-v1';
+const ROOM = 'bavard-global-chat-v2';
 const KIND_MSG = 4269;
 const KIND_ACTION = 4272;
 const SITE = 'https://luispvppro777.github.io/bavard/';

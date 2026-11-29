@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { verifyEvent } from 'nostr-tools/pure';
 
 const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
-const ROOM = 'bavard-global-chat-v1';
+const ROOM = 'bavard-global-chat-v2';
 const KIND_MSG = 4269;
 const KIND_REACT = 4270;
 const KIND_EDIT = 4271;

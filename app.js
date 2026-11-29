@@ -4,7 +4,7 @@
 import { SimplePool, generateSecretKey, getPublicKey, finalizeEvent } from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.7.2/+esm';
 
 const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
-const ROOM = 'bavard-global-chat-v1';
+const ROOM = 'bavard-global-chat-v2';
 const REPO = 'LuisPVPpro777/bavard';
 const KIND_MSG = 4269;        // message
 const KIND_REACT = 4270;      // réaction
@@ -65,6 +65,17 @@ const isMobile = () => matchMedia('(max-width: 780px)').matches;
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, Math.max(1800, msg.length * 60));
+}
+
+// ---------- remise à zéro (suppression de tous les comptes) ----------
+// Quand RESET change, chaque appareil oublie son profil et son identité au prochain chargement.
+const RESET = '2';
+if (store.get('bavard.reset') !== RESET) {
+  for (const k of ['bavard.profile', 'bavard.nick', 'bavard.sk', 'bavard.giftsOpened', 'bavard.unlocked']) {
+    try { localStorage.removeItem(k); } catch {}
+    try { document.cookie = `${k}=; max-age=0; path=/; SameSite=Lax; Secure`; } catch {}
+  }
+  store.set('bavard.reset', RESET, true);
 }
 
 // ---------- identité + profil (enregistrés sur l'appareil) ----------
@@ -389,7 +400,7 @@ function toggleReaction(msgId, x) {
 
 async function loadArchive() {
   const base = `https://raw.githubusercontent.com/${REPO}/main/archive/`;
-  const get = (f) => fetch(base + f, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  const get = (f) => fetch(base + f + '?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
   const [msgs, reacts, eds, profs] = await Promise.all(['messages.jsonl', 'reactions.jsonl', 'edits.jsonl', 'profiles.json'].map(get));
   const lines = (s) => s.split('\n').map(parseJson).filter(Boolean);
   for (const o of lines(msgs)) addMessage(o);
