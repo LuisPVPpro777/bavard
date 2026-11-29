@@ -2,7 +2,7 @@
 // Temps réel : relais publics Nostr. Archive permanente : le bot GitHub Actions
 // (scripts/archive.mjs) copie tout dans le dépôt (chat.txt + archive/*).
 import { SimplePool, generateSecretKey, getPublicKey, finalizeEvent } from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.7.2/+esm';
-import { fxKey, playFx } from './effects.js?v=1';
+import { fxKey, playFx } from './effects.js?v=2';
 
 const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
 const ROOM = 'bavard-global-chat-v2';
@@ -280,7 +280,7 @@ function msgHtml(m, first, reacts) {
   const font = u.f ? ` f-${u.f}` : '';
   const media = msrc ? `<img class="media${m.gif && !m.img ? ' gif' : ''} ${m.status}" src="${esc(msrc)}" alt="${m.gif ? 'GIF' : 'Image'}" loading="lazy" data-full>` : '';
   const body = gone ? `<div class="text deleted">${ICON.ban}Ce message a été supprimé</div>`
-    : text || edited ? `<div class="text${big}${font} ${m.status}"${fk ? ` data-fx="${esc(fk)}" title="Rejouer l’effet"` : ''}>${linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}</div>` : '';
+    : text || edited ? `<div class="text${big}${font} ${m.status}"${fk ? ` data-fx="${esc(fk)}" title="Rejouer l’effet"` : ''}>${fk ? `<span class="fx-e">${esc(text.trim())}</span>` : linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}</div>` : '';
   return `<div class="msg ${first ? 'first' : 'cont'}${menuMsg?.id === m.id ? ' held' : ''}${gone ? ' gone' : ''}" data-id="${m.id}">${ref}
     <div class="row">
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
@@ -394,7 +394,7 @@ function onEvent(e) {
       const u = online.get(e.pubkey);
       if (u) u.typingUntil = 0;
       if (isNew && loaded && e.pubkey !== pk && document.hidden) { unread++; updateTitle(); }
-      if (isNew && loaded && e.pubkey !== pk && !document.hidden && now() - e.created_at < 30 && !d.img && !d.gif) { const k = fxKey(d.m); if (k) playFx(k); }
+      if (isNew && loaded && e.pubkey !== pk && !document.hidden && now() - e.created_at < 30 && !d.img && !d.gif) { const k = fxKey(d.m); if (k) fxFor(e.id, k); }
       break;
     }
     case KIND_REACT: addReaction({ msg: tagValue(e, 'e'), pk: e.pubkey, x: d.x, on: d.on, at: e.created_at }); break;
@@ -437,6 +437,10 @@ function sendPresence(typing = false) {
 function sendProfile() {
   if (profile.nick) publish(sign(KIND_PROFILE, { ...me(), img: profile.img }, [['d', ROOM]])).catch(() => toast('Profil non envoyé (photo trop lourde ?)'));
 }
+// Joue l'effet sur l'emoji du message, une fois celui-ci affiché
+function fxFor(id, key) {
+  requestAnimationFrame(() => requestAnimationFrame(() => playFx(key, list.querySelector(`.msg[data-id="${id}"] .fx-e`))));
+}
 async function sendMessage(text, reply, img = '', gif = '') {
   const payload = { ...me(), m: text };
   if (img) payload.img = img;
@@ -445,7 +449,7 @@ async function sendMessage(text, reply, img = '', gif = '') {
   if (reply) { payload.r = reply.id; payload.rq = truncate(textOf(reply) || (reply.gif && !reply.img ? 'GIF' : '📷 Image'), 140); tags.push(['e', reply.id]); }
   const evt = sign(KIND_MSG, payload, tags);
   addMessage({ id: evt.id, pk, ...payload, at: evt.created_at }, 'pending');
-  if (!img && !gif) { const k = fxKey(text); if (k) playFx(k); }
+  if (!img && !gif) { const k = fxKey(text); if (k) fxFor(evt.id, k); }
   render(0);
   const m = messages.get(evt.id);
   try { await publish(evt); m.status = ''; notifyOthers(evt); } catch { m.status = 'failed'; if (img) toast('Image refusée par les relais (trop lourde ?)'); }
@@ -594,7 +598,7 @@ list.addEventListener('click', (e) => {
   const jump = e.target.closest('[data-jump]');
   if (jump) { jumpTo(jump.dataset.jump); return; }
   const fxEl = e.target.closest('[data-fx]');
-  if (fxEl) { playFx(fxEl.dataset.fx); return; }
+  if (fxEl) { playFx(fxEl.dataset.fx, fxEl.querySelector('.fx-e')); return; }
   if (msgEl && !e.target.closest('a') && lastPointer === 'mouse') {
     list.querySelectorAll('.msg.sel').forEach((x) => x !== msgEl && x.classList.remove('sel'));
     msgEl.classList.toggle('sel');

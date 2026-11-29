@@ -1,5 +1,5 @@
-// Effets plein écran des emojis : un message qui ne contient QU'UN emoji (de la 1re page du sélecteur)
-// déclenche une animation. Cliquer l'emoji dans le chat la rejoue (seulement chez soi).
+// Effets d'emojis : un message qui ne contient QU'UN emoji (de la 1re page du sélecteur) déclenche une animation.
+// L'emoji s'anime à sa place dans le message (à sa taille) ; les effets autour peuvent prendre tout l'écran. Cliquer l'emoji dans le chat la rejoue (seulement chez soi).
 //
 // Chaque effet s'écrit "animation | effet args | effet args…"
 //   args : emojis/caractères, nombre (quantité), #couleur, @délai en ms ; "D3000" = durée totale
@@ -186,7 +186,7 @@ const A = {
   jelly: [[T('scale(1,1)'), T('scale(1.25,.75)'), T('scale(.8,1.2)'), T('scale(1.12,.88)'), T('scale(.95,1.05)'), T('scale(1,1)')], 2],
   laugh: [[T('rotate(0) translateY(0)'), T('rotate(-12deg) translateY(-6%)'), T('rotate(8deg) translateY(0)'), T('rotate(-12deg) translateY(-6%)'), T('rotate(8deg) translateY(0)'), T('rotate(0)')], 2],
   shiver: [[T('translate(0,0)'), T('translate(-3%,1%)'), T('translate(3%,-1%)'), T('translate(-2%,-1%)'), T('translate(2%,1%)'), T('translate(0,0)')], 8, 'linear'],
-  roll: [[T('translateX(-60vw) rotate(-720deg)'), T('translateX(0) rotate(0)', .35), T('translateX(0) rotate(0)', .65), T('translateX(60vw) rotate(720deg)')], 1, 'ease-in-out'],
+  roll: [[T('translateX(0) rotate(0)'), T('translateX(45vw) rotate(1080deg)', .42), T('translateX(45vw) rotate(1080deg)', .52), T('translateX(0) rotate(0)')], 1, 'ease-in-out'],
   upsidedown: [[T('rotate(0)'), T('rotate(180deg)', .3), T('rotate(180deg)', .7), T('rotate(360deg)')], 1, 'ease-in-out'],
   melt: [[T('translateY(0) scale(1,1)'), T('translateY(10%) scale(1.1,.85) skewX(-4deg)', .3), T('translateY(30%) scale(1.3,.45) skewX(4deg)', .7), T('translateY(38%) scale(1.45,.3)')], 1, 'ease-in'],
   wink: [[T('rotate(0) scale(1)'), T('rotate(-10deg) scale(1.1,.92)', .2), T('rotate(-10deg) scale(1.1,.92)', .5), T('rotate(0) scale(1)')], 2],
@@ -228,7 +228,7 @@ const A = {
   heat: [[T('scale(1)'), T('scale(1.06) translateX(-1%)'), T('scale(1.06) translateX(1%)'), T('scale(1)')], 6, 'linear'],
   knock: [[T('rotate(0)'), T('rotate(-25deg) translateX(-6%)', .2), T('rotate(15deg)', .4), T('rotate(-10deg)', .6), T('rotate(0)')], 1],
   explode: [[T('scale(1)'), T('scale(.8)', .3), T('scale(1.3)', .45), T('scale(1.2)', .6), { transform: 'scale(3)', opacity: 0 }], 1, 'ease-in'],
-  slidein: [[T('translateY(-70vh) rotate(-20deg)'), T('translateY(0) rotate(0)', .3), T('translateY(0) rotate(0) scale(1.05)', .4), T('scale(1)')], 1, 'ease-out'],
+  slidein: [[T('translateY(-110vh) rotate(-20deg)'), T('translateY(0) rotate(0)', .3), T('translateY(0) rotate(0) scale(1.05)', .4), T('scale(1)')], 1, 'ease-out'],
   zoomin: [[T('scale(.5)'), T('scale(1.8)', .25), T('scale(1.6) translateX(2%)', .4), T('scale(1.65) translateX(-2%)', .55), T('scale(1.6)', .7), T('scale(1)')], 1, 'ease-out'],
   swell: [[T('scale(1)'), T('scale(1.4)', .7), T('scale(1.3)')], 1, 'ease-in-out'],
   squeeze: [[T('scale(1,1)'), T('scale(.75,1.1)', .2), T('scale(.8,1.05)', .7), T('scale(1,1)')], 1],
@@ -237,7 +237,7 @@ const A = {
   puff: [[T('scale(1)'), T('scale(1.25,1.1)'), T('scale(1)'), T('scale(1.25,1.1)'), T('scale(1)')], 2],
   shake: [[T('translateX(0)'), T('translateX(-6%)'), T('translateX(6%)'), T('translateX(-6%)'), T('translateX(6%)'), T('translateX(0)')], 3, 'linear'],
   rattle: [[T('translateY(0) rotate(0)'), T('translateY(-4%) rotate(-6deg)'), T('translateY(0) rotate(6deg)')], 8, 'linear'],
-  drop: [[T('translateY(-70vh)'), T('translateY(0) scale(1.3,.7)', .3), T('translateY(-15%) scale(.9,1.1)', .45), T('translateY(0) scale(1.1,.9)', .6), T('translateY(0) scale(1)')], 1, 'ease-in'],
+  drop: [[T('translateY(-110vh)'), T('translateY(0) scale(1.3,.7)', .3), T('translateY(-15%) scale(.9,1.1)', .45), T('translateY(0) scale(1.1,.9)', .6), T('translateY(0) scale(1)')], 1, 'ease-in'],
   roar: [[T('scale(1)'), T('scale(.9)', .15), T('scale(1.6)', .3), T('scale(1.55) translateX(2%)', .5), T('scale(1.6) translateX(-2%)', .7), T('scale(1)')], 1],
   ghost: [[{ transform: 'translate(0,0)', opacity: 1 }, { transform: 'translate(-15%,-10%)', opacity: .4 }, { transform: 'translate(15%,-5%)', opacity: .9 }, { transform: 'translate(0,0)', opacity: .5 }, { transform: 'translate(0,0)', opacity: 1 }], 1, 'ease-in-out'],
   robot: [['translate(0,0) rotate(0)', 'translate(0,0) rotate(-10deg)', 'translate(10%,0) rotate(-10deg)', 'translate(10%,0) rotate(10deg)', 'translate(-10%,0) rotate(10deg)', 'translate(0,0) rotate(0)']
@@ -247,7 +247,9 @@ const A = {
   spin: [[T('rotate(0)'), T('rotate(720deg)')], 1, 'cubic-bezier(.4,0,.2,1)'],
   pulse: [[T('scale(1)'), T('scale(1.12)'), T('scale(1)')], 3],
   flip: [[T('rotateX(0)'), T('rotateX(360deg)')], 2, 'ease-in-out'],
-  dash: [[T('translateX(-70vw)'), T('translateX(0)', .35), T('translateX(0)', .6), T('translateX(70vw)')], 1, 'ease-in-out'],
+  dash: [[{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(-20%)', opacity: 1, offset: .15 }, { transform: 'translateX(105vw)', opacity: 1, offset: .42 },
+    { transform: 'translateX(105vw)', opacity: 0, offset: .43 }, { transform: 'translateX(-105vw)', opacity: 0, offset: .44 }, { transform: 'translateX(-105vw)', opacity: 1, offset: .45 },
+    { transform: 'translateX(8%)', opacity: 1, offset: .8 }, { transform: 'translateX(0)', opacity: 1 }], 1, 'ease-in-out'],
   sink: [[T('scale(1) rotate(0)'), T('scale(1.1) rotate(90deg)', .3), T('scale(0) rotate(720deg)')], 1, 'ease-in'],
 };
 
@@ -271,6 +273,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 let layer = null;
 let timers = [];
 let appAnims = [];
+let hidden = null;   // emoji du message masqué pendant que sa copie animée joue
 function getLayer() {
   if (!layer) { layer = document.createElement('div'); layer.id = 'fxLayer'; document.body.appendChild(layer); }
   return layer;
@@ -281,6 +284,7 @@ function clearFx() {
   timers.forEach(clearTimeout); timers = [];
   appAnims.forEach((a) => { try { a.cancel(); } catch {} }); appAnims = [];
   if (layer) layer.replaceChildren();
+  if (hidden) { hidden.style.visibility = ''; hidden = null; }
 }
 // Particule : élément positionné en (x, y) via des étapes [x, y, rotation, échelle, opacité, offset?]
 function part(content, size, steps, dur, delay, easing = 'linear', color = '') {
@@ -353,7 +357,7 @@ const EFFECTS = {
     }
   },
   orbit({ chars, n = 6, delay, c }) {
-    const r = c.S * .78;
+    const r = Math.max(46, c.S * .78);
     for (let i = 0; i < n; i++) {
       const a0 = (i / n) * 360;
       const steps = [];
@@ -361,7 +365,7 @@ const EFFECTS = {
         const a = (a0 + k * 30) * Math.PI / 180;
         steps.push([c.cx + Math.cos(a) * r, c.cy + Math.sin(a) * r * .45, 0, 1, k === 0 || k === 12 ? 0 : 1]);
       }
-      part(chars[i % chars.length], c.S * .2, steps, 2000, delay, 'linear');
+      part(chars[i % chars.length], Math.max(18, c.S * .2), steps, 2000, delay, 'linear');
     }
   },
   twinkle({ chars, n = 14, color, delay, c }) {
@@ -379,7 +383,7 @@ const EFFECTS = {
   zzz({ chars, n = 5, delay, c }) {
     for (let i = 0; i < n; i++) {
       const sx = c.cx + c.S * .3, sy = c.cy - c.S * .3;
-      part(chars[i % chars.length], c.S * .18, [[sx, sy, 0, .4, 0], [sx + rnd(30, 70), sy - rnd(60, 110), -10, .9, 1, .4], [sx + rnd(80, 160), sy - rnd(160, 260), 10, 1.4, 0]], 1500, delay + i * 380, 'ease-out');
+      part(chars[i % chars.length], Math.max(18, c.S * .18), [[sx, sy, 0, .4, 0], [sx + rnd(30, 70), sy - rnd(60, 110), -10, .9, 1, .4], [sx + rnd(80, 160), sy - rnd(160, 260), 10, 1.4, 0]], 1500, delay + i * 380, 'ease-out');
     }
   },
   spit({ chars, n = 12, delay, c }) {
@@ -417,18 +421,20 @@ const EFFECTS = {
   ring({ n = 1, color = '#ffffff', delay, c }) {
     for (let i = 0; i < n; i++) {
       const r = add('fx-ring');
-      Object.assign(r.style, { width: c.S + 'px', height: c.S + 'px', left: c.cx - c.S / 2 + 'px', top: c.cy - c.S / 2 + 'px', borderColor: color });
+      const rs = Math.max(70, c.S);
+      Object.assign(r.style, { width: rs + 'px', height: rs + 'px', left: c.cx - rs / 2 + 'px', top: c.cy - rs / 2 + 'px', borderColor: color, borderWidth: Math.max(3, rs * .04) + 'px' });
       r.animate([{ transform: 'scale(.4)', opacity: 1 }, { transform: 'scale(4.5)', opacity: 0 }], { duration: 1000, delay: delay + 150 + i * 280, easing: 'ease-out', fill: 'both' }).onfinish = () => r.remove();
     }
   },
   halo({ delay, c }) {
     const h = add('fx-halo');
-    Object.assign(h.style, { width: c.S * .62 + 'px', height: c.S * .17 + 'px', left: c.cx - c.S * .31 + 'px', top: c.cy - c.S * .7 + 'px' });
+    Object.assign(h.style, { width: c.S * .62 + 'px', height: c.S * .17 + 'px', left: c.cx - c.S * .31 + 'px', top: c.cy - c.S * .7 + 'px', borderWidth: Math.max(2, c.S * .05) + 'px' });
     h.animate([{ opacity: 0, transform: 'translateY(-30px)' }, { opacity: 1, transform: 'translateY(0)', offset: .15 }, { opacity: 1, transform: 'translateY(-6px)', offset: .5 }, { opacity: 1, transform: 'translateY(0)', offset: .85 }, { opacity: 0 }],
       { duration: c.D, delay, fill: 'both' }).onfinish = () => h.remove();
   },
   beam({ color = '#6aff8a', delay, c }) {
-    overlay({ left: c.cx - c.S * .7 + 'px', width: c.S * 1.4 + 'px', right: 'auto', bottom: c.H - c.cy + 'px', background: `linear-gradient(${color}00, ${color}aa)`, clipPath: 'polygon(40% 0, 60% 0, 100% 100%, 0 100%)' },
+    const bw = Math.max(110, c.S * 1.4);
+    overlay({ left: c.cx - bw / 2 + 'px', width: bw + 'px', right: 'auto', bottom: c.H - c.cy + 'px', background: `linear-gradient(${color}00, ${color}aa)`, clipPath: 'polygon(40% 0, 60% 0, 100% 100%, 0 100%)' },
       [{ opacity: 0 }, { opacity: .9 }, { opacity: .5 }, { opacity: .9 }, { opacity: 0 }], c.D, delay);
   },
   scan({ delay, c }) {
@@ -448,7 +454,7 @@ const EFFECTS = {
     if (!delay) { c.actor.textContent = chars[0]; return; }
     later(delay, () => {
       c.actor.textContent = chars[0];
-      c.actor.parentElement.animate([{ scale: '1.25' }, { scale: '1' }], { duration: 300, easing: 'ease-out' });
+      c.actor.animate([{ scale: '1.4' }, { scale: '1' }], { duration: 300, easing: 'ease-out', composite: 'add' });
     });
   },
   // Effets sur tout l'écran du chat
@@ -485,22 +491,32 @@ function parse(spec) {
   return { anim, D, fx };
 }
 
-export function playFx(key) {
+// origin : l'élément de l'emoji dans le message (sinon on l'anime en bas du chat, à la même taille)
+export function playFx(key, origin) {
   const spec = SPECS.get(norm(String(key || '')));
   if (!spec) return;
   clearFx();
   const { anim, D, fx } = parse(spec);
   const W = innerWidth, H = innerHeight;
-  const S = Math.min(200, Math.min(W, H) * .38);
-  const wrap = add('fx-center');
-  const actor = add('fx-actor', wrap);
+  let rect = origin?.isConnected ? origin.getBoundingClientRect() : null;
+  if (rect && (rect.bottom < 0 || rect.top > H || !rect.width)) rect = null;
+  const fs = rect ? parseFloat(getComputedStyle(origin).fontSize) || 34 : 34;
+  if (!rect) rect = { left: W / 2 - fs * .6, top: H * .62, width: fs * 1.2, height: fs * 1.2 };
+  // Copie de l'emoji posée exactement sur l'original, qui est masqué pendant l'animation
+  const actor = add('fx-actor');
   actor.textContent = key;
-  actor.style.fontSize = S + 'px';
-  wrap.animate([{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1)', offset: .12 }, { opacity: 1, transform: 'scale(1)', offset: .85 }, { opacity: 0, transform: 'scale(.9)' }],
-    { duration: D, easing: 'ease-out', fill: 'both' }).onfinish = () => wrap.remove();
+  Object.assign(actor.style, { left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px', fontSize: fs + 'px' });
+  if (origin?.isConnected) { origin.style.visibility = 'hidden'; hidden = origin; }
+  const S = Math.max(rect.width, rect.height);
   const [kf, iter = 1, easing = 'ease-in-out'] = A[anim] || A.pop;
-  const d = D * .78;
-  actor.animate(kf, { duration: d / iter, iterations: iter, delay: D * .1, easing, fill: 'both' });
-  const c = { W, H, cx: W / 2, cy: H / 2, S, D, actor };
+  const a = actor.animate(kf, { duration: (D * .85) / iter, iterations: iter, easing, fill: 'both' });
+  a.onfinish = () => {
+    // retour en douceur à sa place, puis on rend l'emoji du message
+    actor.animate([{ transform: 'scale(.6)', opacity: .4 }, { transform: 'scale(1)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.3,1.6,.5,1)' }).onfinish = () => {
+      actor.remove();
+      if (hidden === origin && origin) { origin.style.visibility = ''; hidden = null; }
+    };
+  };
+  const c = { W, H, cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2, S, D, actor };
   for (const f of fx) { try { EFFECTS[f.name]?.({ ...f, n: f.n || undefined, c, chars: f.chars.length ? f.chars : [key] }); } catch {} }
 }

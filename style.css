@@ -622,8 +622,8 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 
 /* ============ Effets d'emojis plein écran ============ */
 #fxLayer { position: fixed; inset: 0; pointer-events: none; z-index: 90; overflow: hidden; }
-.fx-center { position: absolute; inset: 0; display: grid; place-items: center; perspective: 900px; }
-.fx-actor { line-height: 1; will-change: transform; user-select: none; }
+.fx-actor { position: absolute; display: grid; place-items: center; line-height: 1; will-change: transform; user-select: none; z-index: 2; }
+.fx-e { display: inline-block; }
 .fx-p { position: absolute; left: 0; top: 0; line-height: 1; will-change: transform, opacity; user-select: none; }
 .fx-blob { border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; }
 .fx-ov { position: absolute; inset: 0; }
