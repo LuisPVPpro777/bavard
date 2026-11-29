@@ -620,18 +620,22 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 @keyframes sheetUp { from { transform: translateY(100%); } }
 @keyframes fadeIn { from { opacity: 0; } }
 
-/* ============ Effets d'emojis plein écran ============ */
-#fxLayer { position: fixed; inset: 0; pointer-events: none; z-index: 90; overflow: hidden; }
-.fx-actor { position: absolute; display: grid; place-items: center; line-height: 1; will-change: transform; user-select: none; z-index: 2; }
-.fx-e { display: inline-block; }
-.fx-follow { position: absolute; inset: 0; will-change: transform; }
-.fx-p { position: absolute; left: 0; top: 0; line-height: 1; will-change: transform, opacity; user-select: none; }
+/* ============ Effets d'emojis ============ */
+#fxLayer { position: fixed; inset: 0; pointer-events: none; z-index: 90; overflow: hidden; contain: strict; }
+.fx-clip { position: absolute; overflow: hidden; }
+.fx-group { position: absolute; width: 0; height: 0; will-change: transform; }
+.fx-screen { position: absolute; inset: 0; }
+.fx-move { position: absolute; isolation: isolate; will-change: transform; }
+.fx-body { display: block; width: 100%; height: 100%; text-align: center; white-space: nowrap; will-change: transform; user-select: none; }
+.fx-p { position: absolute; left: 0; top: 0; line-height: 1; white-space: nowrap; will-change: transform, opacity; user-select: none; }
 .fx-blob { border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; }
-.fx-ov { position: absolute; inset: 0; }
-.fx-ring { position: absolute; border: 6px solid; border-radius: 50%; }
-.fx-halo { position: absolute; border-radius: 50%; border: 6px solid #ffe066; box-shadow: 0 0 18px #ffe066, inset 0 0 10px #ffe066; }
-.text[data-fx] { cursor: pointer; width: fit-content; }
-.text[data-fx]:hover { filter: drop-shadow(0 0 8px var(--accent)); }
+.fx-ov { position: absolute; inset: 0; will-change: opacity; }
+.fx-ring { position: absolute; border: 2px solid; border-radius: 50%; will-change: transform, opacity; }
+.fx-glow { position: absolute; left: 50%; top: 50%; translate: -50% -50%; border-radius: 50%; z-index: -1; will-change: opacity; }
+.fx-halo { position: absolute; left: 50%; border-radius: 50%; border: 2px solid #ffe066; box-shadow: 0 0 6px #ffe066; }
+.fx-beam { position: absolute; left: 50%; bottom: 55%; translate: -50% 0; z-index: -1; clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); }
+.fx-e { display: inline-block; }
+.text[data-fx] { cursor: pointer; width: fit-content; -webkit-tap-highlight-color: transparent; }
 
 /* ============ 10 polices de plus ============ */
 .f-lobster { font-family: 'Lobster', cursive; --fk: 1.06; }
