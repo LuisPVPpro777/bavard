@@ -2,6 +2,7 @@
 // Temps réel : relais publics Nostr. Archive permanente : le bot GitHub Actions
 // (scripts/archive.mjs) copie tout dans le dépôt (chat.txt + archive/*).
 import { SimplePool, generateSecretKey, getPublicKey, finalizeEvent } from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.7.2/+esm';
+import { fxKey, playFx } from './effects.js?v=1';
 
 const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
 const ROOM = 'bavard-global-chat-v2';
@@ -29,6 +30,9 @@ const FONTS = [
   { id: 'type', label: 'Machine à écrire' }, { id: 'pixel', label: 'Pixel' }, { id: 'medieval', label: 'Médiévale' },
   { id: 'elegant', label: 'Élégante' }, { id: 'comic', label: 'BD' }, { id: 'future', label: 'Futuriste' },
   { id: 'marker', label: 'Feutre' }, { id: 'retro', label: 'Rétro' }, { id: 'spooky', label: 'Horreur' }, { id: 'code', label: 'Code' },
+  { id: 'lobster', label: 'Lobster' }, { id: 'comics', label: 'Comics' }, { id: 'arcade', label: 'Arcade' }, { id: 'callig', label: 'Calligraphie' },
+  { id: 'notebook', label: 'Carnet' }, { id: 'poster', label: 'Affiche' }, { id: 'glitchy', label: 'Glitch' }, { id: 'roman', label: 'Romaine' },
+  { id: 'western', label: 'Western' }, { id: 'candy', label: 'Bonbon' },
 ];
 // Contours de photo de profil (façon décorations Discord)
 const FRAMES = [
@@ -36,6 +40,11 @@ const FRAMES = [
   { id: 'gold', label: 'Or' }, { id: 'fire', label: 'Flammes' }, { id: 'ice', label: 'Givre' }, { id: 'hearts', label: 'Cœurs' },
   { id: 'cat', label: 'Oreilles de chat' }, { id: 'halo', label: 'Auréole' }, { id: 'devil', label: 'Diablotin' },
   { id: 'flowers', label: 'Fleurs' }, { id: 'galaxy', label: 'Galaxie' }, { id: 'glitch', label: 'Glitch' },
+  { id: 'bubbles', label: 'Bulles' }, { id: 'thunder', label: 'Éclair' }, { id: 'ocean', label: 'Océan' }, { id: 'leaves', label: 'Feuillage' },
+  { id: 'xmas', label: 'Noël' }, { id: 'candy', label: 'Sucre d’orge' }, { id: 'skull', label: 'Crâne' }, { id: 'crown', label: 'Couronne' },
+  { id: 'stars', label: 'Étoiles' }, { id: 'moon', label: 'Nuit' }, { id: 'sun', label: 'Soleil' }, { id: 'music', label: 'Musique' },
+  { id: 'butterfly', label: 'Papillon' }, { id: 'spirit', label: 'Fantôme' }, { id: 'party', label: 'Fête' }, { id: 'cupid', label: 'Cupidon' },
+  { id: 'bunny', label: 'Lapin' }, { id: 'unicorn', label: 'Licorne' }, { id: 'headphones', label: 'Casque' }, { id: 'pulse', label: 'Pulsation' },
 ];
 const validFont = (f) => (typeof f === 'string' && FONTS.some((x) => x.id === f) ? f : '');
 const validFrame = (f) => (typeof f === 'string' && FRAMES.some((x) => x.id === f) ? f : '');
@@ -266,11 +275,12 @@ function msgHtml(m, first, reacts) {
   }
   const mine = m.pk === pk;
   const big = text && onlyEmoji(text) ? ' big-emoji' : '';
+  const fk = !gone && !m.img && !m.gif ? fxKey(text) : null;
   const msrc = gone ? '' : m.img ? mediaSrc(m.img) : m.gif;
   const font = u.f ? ` f-${u.f}` : '';
   const media = msrc ? `<img class="media${m.gif && !m.img ? ' gif' : ''} ${m.status}" src="${esc(msrc)}" alt="${m.gif ? 'GIF' : 'Image'}" loading="lazy" data-full>` : '';
   const body = gone ? `<div class="text deleted">${ICON.ban}Ce message a été supprimé</div>`
-    : text || edited ? `<div class="text${big}${font} ${m.status}">${linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}</div>` : '';
+    : text || edited ? `<div class="text${big}${font} ${m.status}"${fk ? ` data-fx="${esc(fk)}" title="Rejouer l’effet"` : ''}>${linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}</div>` : '';
   return `<div class="msg ${first ? 'first' : 'cont'}${menuMsg?.id === m.id ? ' held' : ''}${gone ? ' gone' : ''}" data-id="${m.id}">${ref}
     <div class="row">
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
@@ -384,6 +394,7 @@ function onEvent(e) {
       const u = online.get(e.pubkey);
       if (u) u.typingUntil = 0;
       if (isNew && loaded && e.pubkey !== pk && document.hidden) { unread++; updateTitle(); }
+      if (isNew && loaded && e.pubkey !== pk && !document.hidden && now() - e.created_at < 30 && !d.img && !d.gif) { const k = fxKey(d.m); if (k) playFx(k); }
       break;
     }
     case KIND_REACT: addReaction({ msg: tagValue(e, 'e'), pk: e.pubkey, x: d.x, on: d.on, at: e.created_at }); break;
@@ -434,6 +445,7 @@ async function sendMessage(text, reply, img = '', gif = '') {
   if (reply) { payload.r = reply.id; payload.rq = truncate(textOf(reply) || (reply.gif && !reply.img ? 'GIF' : '📷 Image'), 140); tags.push(['e', reply.id]); }
   const evt = sign(KIND_MSG, payload, tags);
   addMessage({ id: evt.id, pk, ...payload, at: evt.created_at }, 'pending');
+  if (!img && !gif) { const k = fxKey(text); if (k) playFx(k); }
   render(0);
   const m = messages.get(evt.id);
   try { await publish(evt); m.status = ''; notifyOthers(evt); } catch { m.status = 'failed'; if (img) toast('Image refusée par les relais (trop lourde ?)'); }
@@ -581,6 +593,8 @@ list.addEventListener('click', (e) => {
   if (chip) { toggleReaction(id, chip.dataset.react); return; }
   const jump = e.target.closest('[data-jump]');
   if (jump) { jumpTo(jump.dataset.jump); return; }
+  const fxEl = e.target.closest('[data-fx]');
+  if (fxEl) { playFx(fxEl.dataset.fx); return; }
   if (msgEl && !e.target.closest('a') && lastPointer === 'mouse') {
     list.querySelectorAll('.msg.sel').forEach((x) => x !== msgEl && x.classList.remove('sel'));
     msgEl.classList.toggle('sel');
