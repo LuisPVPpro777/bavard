@@ -9,7 +9,7 @@ const ROOM = 'bavard-global-chat-v2';
 const KIND_MSG = 4269;
 const KIND_ACTION = 4272;
 const SITE = 'https://luispvppro777.github.io/bavard/';
-const ALLOWED_ORIGINS = ['https://luispvppro777.github.io', 'http://localhost:8080'];
+const ALLOWED_ORIGINS = ['https://luispvppro777.github.io', 'http://localhost:8080', 'http://localhost:8081', 'http://127.0.0.1:8081'];
 const SUBS_KEY = 'subs';
 const MAX_SUBS = 50;
 
@@ -134,12 +134,81 @@ async function gifs(req, env, ctx, url) {
   return new Response(await res.text(), { headers: { 'Content-Type': 'application/json', ...cors(req) } });
 }
 
+// ---------- YouTube : recherche et vidéos « à suivre » (interface publique du site, sans clé) ----------
+const YT_CLIENT = { clientName: 'WEB', clientVersion: '2.20251120.01.00', hl: 'fr', gl: 'FR' };
+async function ytApi(path, body) {
+  const r = await fetch(`https://www.youtube.com/youtubei/v1/${path}?prettyPrint=false`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept-Language': 'fr-FR,fr;q=0.9', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' },
+    body: JSON.stringify({ context: { client: YT_CLIENT }, ...body }),
+  });
+  if (!r.ok) throw new Error('youtube ' + r.status);
+  return r.json();
+}
+const ytText = (t) => (t ? t.simpleText ?? (t.runs || []).map((x) => x.text).join('') : '') || '';
+function ytItems(data) {
+  const out = [];
+  const seen = new Set();
+  const walk = (o) => {
+    if (!o || typeof o !== 'object' || out.length >= 40) return;
+    if (Array.isArray(o)) { for (const x of o) walk(x); return; }
+    const v = o.videoRenderer || o.compactVideoRenderer;
+    if (v && v.videoId) {
+      if (!seen.has(v.videoId)) {
+        seen.add(v.videoId);
+        const live = !v.lengthText && (v.badges || []).some((b) => /LIVE/.test(b.metadataBadgeRenderer?.style || ''));
+        out.push({ id: v.videoId, title: ytText(v.title), ch: ytText(v.ownerText || v.longBylineText || v.shortBylineText),
+          len: ytText(v.lengthText), views: ytText(v.shortViewCountText) || ytText(v.viewCountText), ago: ytText(v.publishedTimeText), live });
+      }
+      return;
+    }
+    const l = o.lockupViewModel;
+    if (l && l.contentId) {
+      if (l.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' && !seen.has(l.contentId)) {
+        seen.add(l.contentId);
+        const md = l.metadata?.lockupMetadataViewModel;
+        const rows = md?.metadata?.contentMetadataViewModel?.metadataRows || [];
+        const parts = (i) => (rows[i]?.metadataParts || []).map((p) => p.text?.content).filter(Boolean);
+        let len = '';
+        JSON.stringify(l.contentImage || {}, (k, val) => { if (!len && k === 'text' && typeof val === 'string' && /^\d+(:\d\d)+$/.test(val)) len = val; return val; });
+        out.push({ id: l.contentId, title: md?.title?.content || '', ch: parts(0)[0] || '', len, views: parts(1)[0] || '', ago: parts(1)[1] || '', live: false });
+      }
+      return;
+    }
+    for (const k in o) walk(o[k]);
+  };
+  walk(data);
+  return out.filter((x) => /^[\w-]{11}$/.test(x.id) && x.title).map((x) => {
+    const c = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
+    return { id: x.id, title: c(x.title, 150), ch: c(x.ch, 60), len: c(x.len, 10), views: c(x.views, 30), ago: c(x.ago, 30), live: !!x.live };
+  });
+}
+async function yt(req, env, ctx, url) {
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
+  const next = url.searchParams.get('next') || '';
+  if (!q && !/^[\w-]{11}$/.test(next)) return json(req, { error: 'params' }, 400);
+  const cacheKey = new Request('https://cache.bavard-push/yt?' + (q ? 'q=' + encodeURIComponent(q.toLowerCase()) : 'next=' + next));
+  const cache = caches.default;
+  let res = await cache.match(cacheKey);
+  if (!res) {
+    let results;
+    try {
+      const data = q ? await ytApi('search', { query: q, params: 'EgIQAQ%3D%3D' }) : await ytApi('next', { videoId: next });
+      results = ytItems(data).filter((x) => x.id !== next).slice(0, 30);
+    } catch { return json(req, { error: 'youtube' }, 502); }
+    res = new Response(JSON.stringify({ results }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=900' } });
+    if (results.length) ctx.waitUntil(cache.put(cacheKey, res.clone()));
+  }
+  return new Response(await res.text(), { headers: { 'Content-Type': 'application/json', ...cors(req) } });
+}
+
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
     const url = new URL(req.url);
     const { pathname } = url;
     if (req.method === 'GET' && pathname === '/gifs') return gifs(req, env, ctx, url);
+    if (req.method === 'GET' && pathname === '/yt') return yt(req, env, ctx, url);
     if (req.method === 'GET' && pathname === '/ice') {
       // Serveurs réseau pour les appels vocaux. STUN gratuits ; TURN Cloudflare si une clé est configurée.
       const stun = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];

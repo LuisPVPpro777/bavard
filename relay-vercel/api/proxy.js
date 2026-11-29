@@ -4,7 +4,7 @@
 export const config = { runtime: 'edge' };
 
 const UPSTREAMS = ['https://bavard-push.pages.dev', 'https://bavard-push.bavard-push.workers.dev'];
-const ALLOWED_ORIGINS = ['https://luispvppro777.github.io', 'http://localhost:8080'];
+const ALLOWED_ORIGINS = ['https://luispvppro777.github.io', 'http://localhost:8080', 'http://localhost:8081', 'http://127.0.0.1:8081'];
 
 function cors(origin) {
   return {
@@ -21,7 +21,7 @@ export default async function handler(req) {
 
   const url = new URL(req.url);
   const path = url.searchParams.get('p') || '/';
-  if (!/^\/(gifs|subscribe|unsubscribe|notify|test|status|ice)?$/.test(path)) {
+  if (!/^\/(gifs|subscribe|unsubscribe|notify|test|status|ice|yt)?$/.test(path)) {
     return new Response(JSON.stringify({ error: 'not found' }), { status: 404, headers: { 'Content-Type': 'application/json', ...cors(origin) } });
   }
   url.searchParams.delete('p');

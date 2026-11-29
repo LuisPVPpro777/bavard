@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Caveat:wght@400;700&family=Special+Elite&family=VT323&family=MedievalSharp&family=Playfair+Display:wght@400;700&family=Comic+Neue:wght@400;700&family=Orbitron:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Creepster&family=JetBrains+Mono:wght@400;700&family=Lobster&family=Bangers&family=Press+Start+2P&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Bebas+Neue&family=Rubik+Glitch&family=Cinzel:wght@400;700&family=Rye&family=Fredoka:wght@400;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
   <link rel="icon" id="favicon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -233,6 +233,7 @@
 
   <!-- Soirée film : écran -->
   <div class="party-screen" id="partyScreen" hidden>
+   <div class="pv-video" id="pvVideo">
     <div class="pv-stage" id="pvStage">
       <video id="pvMain" playsinline preload="auto"></video>
       <video id="pvSrc" class="pv-src" playsinline preload="auto"></video>
@@ -270,8 +271,31 @@
       </div>
     </div>
     <div class="pv-menu" id="pvTrackMenu" hidden></div>
+   </div>
+    <aside class="pv-side" id="pvSide">
+      <div class="pvs-now">
+        <h2 id="pvsTitle"></h2>
+        <p id="pvsCh"></p>
+        <div class="pvs-reacts" id="pvsReacts"></div>
+      </div>
+      <form class="pvs-search" id="pvsForm"><input id="pvsQ" placeholder="Rechercher sur YouTube ou coller un lien" autocomplete="off" enterkeyhint="search"><button type="submit" aria-label="Rechercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button></form>
+      <div class="pvs-tabs" id="pvsTabs"><button type="button" data-pvst="next" class="on">À suivre</button><button type="button" data-pvst="search" hidden>Résultats</button><button type="button" data-pvst="shared">Du chat</button><button type="button" data-pvst="hist">Historique</button></div>
+      <div class="pvs-list" id="pvsList"></div>
+    </aside>
     <input type="file" id="pvEpFile" accept="video/*,.mp4,.m4v,.mkv,.webm,.mov" hidden>
     <div id="pvAudios" hidden></div>
+  </div>
+
+  <!-- YouTube ensemble : accueil -->
+  <div class="yth" id="ytHome" hidden>
+    <header class="yth-head">
+      <button type="button" class="yth-x" id="ythClose" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+      <div class="yth-logo"><svg viewBox="0 0 28 20"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 6v8l7-4z" fill="#fff"/></svg><b>YouTube</b><small>ensemble</small></div>
+      <form class="yth-search" id="ythForm"><input id="ythQ" placeholder="Rechercher ou coller un lien" autocomplete="off" enterkeyhint="search"><button type="submit" aria-label="Rechercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button></form>
+      <button type="button" class="yth-film" id="ythFilm" hidden>🎬 <span>Fichier vidéo</span></button>
+    </header>
+    <div class="yth-chips" id="ythChips"></div>
+    <div class="yth-body" id="ythGrid"></div>
   </div>
 
   <!-- Qui appeler ? -->
@@ -341,6 +365,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=27"></script>
+  <script type="module" src="app.js?v=28"></script>
 </body>
 </html>
