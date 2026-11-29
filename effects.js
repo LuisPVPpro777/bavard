@@ -273,17 +273,21 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 let layer = null;
 let timers = [];
 let appAnims = [];
+let trackRaf = 0;
 let hidden = null;   // emoji du message masqué pendant que sa copie animée joue
 function getLayer() {
   if (!layer) { layer = document.createElement('div'); layer.id = 'fxLayer'; document.body.appendChild(layer); }
   return layer;
 }
-function add(cls, parent = getLayer()) { const d = document.createElement('div'); d.className = cls; parent.appendChild(d); return d; }
+let follow = null;   // groupe déplacé pour suivre le message (clavier qui se ferme, défilement…)
+function add(cls, parent = follow || getLayer()) { const d = document.createElement('div'); d.className = cls; parent.appendChild(d); return d; }
 function later(ms, fn) { timers.push(setTimeout(fn, ms)); }
 function clearFx() {
   timers.forEach(clearTimeout); timers = [];
   appAnims.forEach((a) => { try { a.cancel(); } catch {} }); appAnims = [];
   if (layer) layer.replaceChildren();
+  follow = null;
+  cancelAnimationFrame(trackRaf);
   if (hidden) { hidden.style.visibility = ''; hidden = null; }
 }
 // Particule : élément positionné en (x, y) via des étapes [x, y, rotation, échelle, opacité, offset?]
@@ -306,7 +310,7 @@ function shapePart(color, w, h, steps, dur, delay, easing) {
   return p;
 }
 function overlay(style, frames, dur, delay) {
-  const o = add('fx-ov');
+  const o = add('fx-ov', getLayer());
   Object.assign(o.style, style);
   o.animate(frames, { duration: dur, delay, fill: 'both', easing: 'ease-in-out' }).onfinish = () => o.remove();
   return o;
@@ -491,22 +495,42 @@ function parse(spec) {
   return { anim, D, fx };
 }
 
-// origin : l'élément de l'emoji dans le message (sinon on l'anime en bas du chat, à la même taille)
+// origin : l'emoji dans le message, ou une fonction qui le retrouve (le chat se redessine pendant l'animation).
+// Sans origine visible, on anime en bas du chat, à la même taille.
 export function playFx(key, origin) {
   const spec = SPECS.get(norm(String(key || '')));
   if (!spec) return;
   clearFx();
+  const find = typeof origin === 'function' ? origin : () => origin;
   const { anim, D, fx } = parse(spec);
   const W = innerWidth, H = innerHeight;
-  let rect = origin?.isConnected ? origin.getBoundingClientRect() : null;
-  if (rect && (rect.bottom < 0 || rect.top > H || !rect.width)) rect = null;
-  const fs = rect ? parseFloat(getComputedStyle(origin).fontSize) || 34 : 34;
+  let el = find();
+  let rect = el?.isConnected ? el.getBoundingClientRect() : null;
+  if (rect && (rect.bottom < 0 || rect.top > H || !rect.width)) { rect = null; el = null; }
+  const fs = rect ? parseFloat(getComputedStyle(el).fontSize) || 34 : 34;
   if (!rect) rect = { left: W / 2 - fs * .6, top: H * .62, width: fs * 1.2, height: fs * 1.2 };
+  follow = add('fx-follow', getLayer());
   // Copie de l'emoji posée exactement sur l'original, qui est masqué pendant l'animation
   const actor = add('fx-actor');
   actor.textContent = key;
   Object.assign(actor.style, { left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px', fontSize: fs + 'px' });
-  if (origin?.isConnected) { origin.style.visibility = 'hidden'; hidden = origin; }
+  const hide = (x) => { if (hidden && hidden !== x) hidden.style.visibility = ''; if (x) x.style.visibility = 'hidden'; hidden = x; };
+  if (el) hide(el);
+  // Suivi : si le message bouge (clavier, défilement, nouveau rendu), tout le groupe le suit
+  const group = follow;
+  const x0 = rect.left, y0 = rect.top;
+  let done = false;
+  const track = () => {
+    if (done || !group.isConnected) return;
+    const cur = el ? find() : null;
+    if (cur && cur.isConnected) {
+      if (cur !== hidden) hide(cur);
+      const r = cur.getBoundingClientRect();
+      group.style.transform = `translate(${r.left - x0}px, ${r.top - y0}px)`;
+    }
+    trackRaf = requestAnimationFrame(track);
+  };
+  if (el) trackRaf = requestAnimationFrame(track);
   const S = Math.max(rect.width, rect.height);
   const [kf, iter = 1, easing = 'ease-in-out'] = A[anim] || A.pop;
   const a = actor.animate(kf, { duration: (D * .85) / iter, iterations: iter, easing, fill: 'both' });
@@ -514,7 +538,10 @@ export function playFx(key, origin) {
     // retour en douceur à sa place, puis on rend l'emoji du message
     actor.animate([{ transform: 'scale(.6)', opacity: .4 }, { transform: 'scale(1)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.3,1.6,.5,1)' }).onfinish = () => {
       actor.remove();
-      if (hidden === origin && origin) { origin.style.visibility = ''; hidden = null; }
+      if (follow !== group) return;   // un autre effet a pris la main
+      hide(null);
+      const left = () => { if (!group.childElementCount) { done = true; group.remove(); } else setTimeout(left, 300); };
+      left();
     };
   };
   const c = { W, H, cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2, S, D, actor };

@@ -624,6 +624,7 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 #fxLayer { position: fixed; inset: 0; pointer-events: none; z-index: 90; overflow: hidden; }
 .fx-actor { position: absolute; display: grid; place-items: center; line-height: 1; will-change: transform; user-select: none; z-index: 2; }
 .fx-e { display: inline-block; }
+.fx-follow { position: absolute; inset: 0; will-change: transform; }
 .fx-p { position: absolute; left: 0; top: 0; line-height: 1; will-change: transform, opacity; user-select: none; }
 .fx-blob { border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; }
 .fx-ov { position: absolute; inset: 0; }

@@ -2,7 +2,7 @@
 // Temps réel : relais publics Nostr. Archive permanente : le bot GitHub Actions
 // (scripts/archive.mjs) copie tout dans le dépôt (chat.txt + archive/*).
 import { SimplePool, generateSecretKey, getPublicKey, finalizeEvent } from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.7.2/+esm';
-import { fxKey, playFx } from './effects.js?v=2';
+import { fxKey, playFx } from './effects.js?v=3';
 
 const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
 const ROOM = 'bavard-global-chat-v2';
@@ -439,7 +439,7 @@ function sendProfile() {
 }
 // Joue l'effet sur l'emoji du message, une fois celui-ci affiché
 function fxFor(id, key) {
-  requestAnimationFrame(() => requestAnimationFrame(() => playFx(key, list.querySelector(`.msg[data-id="${id}"] .fx-e`))));
+  requestAnimationFrame(() => requestAnimationFrame(() => playFx(key, () => list.querySelector(`.msg[data-id="${id}"] .fx-e`))));
 }
 async function sendMessage(text, reply, img = '', gif = '') {
   const payload = { ...me(), m: text };
@@ -598,7 +598,7 @@ list.addEventListener('click', (e) => {
   const jump = e.target.closest('[data-jump]');
   if (jump) { jumpTo(jump.dataset.jump); return; }
   const fxEl = e.target.closest('[data-fx]');
-  if (fxEl) { playFx(fxEl.dataset.fx, fxEl.querySelector('.fx-e')); return; }
+  if (fxEl) { playFx(fxEl.dataset.fx, () => list.querySelector(`.msg[data-id="${id}"] .fx-e`)); return; }
   if (msgEl && !e.target.closest('a') && lastPointer === 'mouse') {
     list.querySelectorAll('.msg.sel').forEach((x) => x !== msgEl && x.classList.remove('sel'));
     msgEl.classList.toggle('sel');
