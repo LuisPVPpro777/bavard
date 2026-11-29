@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Caveat:wght@400;700&family=Special+Elite&family=VT323&family=MedievalSharp&family=Playfair+Display:wght@400;700&family=Comic+Neue:wght@400;700&family=Orbitron:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Creepster&family=JetBrains+Mono:wght@400;700&family=Lobster&family=Bangers&family=Press+Start+2P&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Bebas+Neue&family=Rubik+Glitch&family=Cinzel:wght@400;700&family=Rye&family=Fredoka:wght@400;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
   <link rel="icon" id="favicon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -224,6 +224,7 @@
     <div class="pv-stage" id="pvStage">
       <video id="pvMain" playsinline preload="auto"></video>
       <video id="pvSrc" class="pv-src" playsinline preload="auto"></video>
+      <div class="pv-subs" id="pvSubs" hidden></div>
       <div class="pv-wait" id="pvWait" hidden></div>
       <div class="pv-pause"><svg viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="currentColor" stroke="none"/></svg>En pause</div>
       <div class="pv-flash" id="pvFlash"><i></i><span></span></div>
@@ -248,11 +249,13 @@
         <button type="button" class="pv-btn" id="pvFlip" title="Retourner la caméra" hidden></button>
         <span class="pv-sp"></span>
         <input type="range" class="pv-vol" id="pvVol" min="0" max="1" step="0.05" value="1" title="Volume du film" aria-label="Volume du film">
+        <button type="button" class="pv-btn" id="pvTracks" title="Langue et sous-titres" hidden></button>
         <button type="button" class="pv-btn" id="pvEp" title="Changer d’épisode" hidden></button>
         <button type="button" class="pv-btn" id="pvPip" title="Image dans l’image"></button>
         <button type="button" class="pv-btn" id="pvFull" title="Plein écran (F)"></button>
       </div>
     </div>
+    <div class="pv-menu" id="pvTrackMenu" hidden></div>
     <input type="file" id="pvEpFile" accept="video/*,.mp4,.m4v,.mkv,.webm,.mov" hidden>
     <div id="pvAudios" hidden></div>
   </div>
@@ -324,6 +327,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=24"></script>
+  <script type="module" src="app.js?v=25"></script>
 </body>
 </html>

@@ -78,6 +78,7 @@ const ICON = {
   pip: '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2.5"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  cc: '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10.5 10.2a2.4 2.4 0 1 0 0 3.6M17.5 10.2a2.4 2.4 0 1 0 0 3.6"/></svg>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 };
 
@@ -2187,20 +2188,23 @@ function callCtl() {
   const c = call;
   try { if (c?.dc?.readyState === 'open') c.dc.send(JSON.stringify({ k: 'me', mute: !!c.muted, cam: !!c.cam })); } catch {}
 }
+function onCallCtl(c, ev) {
+  const d = parseJson(ev.data);
+  // Les deux ont quitté le film en même temps : on garde le même identifiant d'appel des deux côtés
+  if (call === c && d?.k === 'tocall' && PARTY_RE.test(d.id || '') && d.id < c.id) { c.id = d.id; return; }
+  if (call !== c || d?.k !== 'me') return;
+  c.rMuted = !!d.mute;
+  c.rCam = !!d.cam;
+  if (c.rCam) c.usedVideo = true;
+  showCall();
+}
 async function makePC() {
   const c = call;
   const pc = new RTCPeerConnection({ iceServers: await iceServers() });
   // Petit canal de contrôle : micro coupé, caméra allumée…
   const dc = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
   dc.onopen = () => callCtl();
-  dc.onmessage = (ev) => {
-    const d = parseJson(ev.data);
-    if (call !== c || d?.k !== 'me') return;
-    c.rMuted = !!d.mute;
-    c.rCam = !!d.cam;
-    if (c.rCam) c.usedVideo = true;
-    showCall();
-  };
+  dc.onmessage = (ev) => onCallCtl(c, ev);
   c.dc = dc;
   pc.ontrack = (ev) => {
     if (call !== c) return;
@@ -2625,6 +2629,314 @@ async function grabMovieVideo(P) {
   return P.canvas.captureStream(30).getVideoTracks()[0] || null;
 }
 
+// --- son et sous-titres que le navigateur ne sait pas lire seul (AC3, DTS, plusieurs langues…) ---
+// ffmpeg (WebAssembly) décode la langue choisie par tranches de 30 s, jouées pile en phase avec l'image.
+const SEG = 30;
+const NATIVE_AUDIO = /^(aac|mp3|opus|vorbis|flac)$/;
+const TEXT_SUBS = /^(subrip|srt|ass|ssa|webvtt|mov_text|text)$/;
+const LANGS = { fre: 'Français', fra: 'Français', fr: 'Français', eng: 'Anglais', en: 'Anglais', spa: 'Espagnol', es: 'Espagnol', ger: 'Allemand', deu: 'Allemand',
+  ita: 'Italien', jpn: 'Japonais', por: 'Portugais', kor: 'Coréen', chi: 'Chinois', zho: 'Chinois', rus: 'Russe', ara: 'Arabe', und: '' };
+const langName = (l) => { const k = String(l || '').toLowerCase(); return k in LANGS ? LANGS[k] : k.toUpperCase(); };
+class MediaWorker {
+  constructor() {
+    this.w = new Worker('media-worker.js?v=1');
+    this.n = 0;
+    this.cbs = new Map();
+    this.w.onmessage = ({ data }) => {
+      const cb = this.cbs.get(data.id);
+      if (!cb) return;
+      this.cbs.delete(data.id);
+      if (data.ok) cb.res(data.res); else cb.rej(new Error(data.err));
+    };
+    this.w.onerror = () => { for (const cb of this.cbs.values()) cb.rej(new Error('worker')); this.cbs.clear(); };
+  }
+  call(type, data = {}) {
+    const id = ++this.n;
+    return new Promise((res, rej) => { this.cbs.set(id, { res, rej }); this.w.postMessage({ id, type, ...data }); });
+  }
+  stop() { this.w.terminate(); for (const cb of this.cbs.values()) cb.rej(new Error('stop')); this.cbs.clear(); }
+}
+class MovieAudio {
+  constructor(P, track) {
+    this.P = P;
+    this.track = track;
+    this.gen = 0;
+    this.cache = new Map();     // tranche -> AudioBuffer
+    this.pending = new Map();
+    this.srcs = new Map();
+    this.anchor = null;         // { m: temps du film, a: temps audio } quand le son est calé sur l'image
+    this.out = actx.createGain();
+    this.out.connect(P.dest);                     // vers les spectateurs
+    this.delay = actx.createDelay(5);             // l'admin l'entend avec le même retard qu'eux
+    this.local = actx.createGain();
+    this.local.gain.value = P.vol;
+    this.out.connect(this.delay).connect(this.local).connect(actx.destination);
+    this.setD(P.D);
+  }
+  get dur() { return this.P.info?.dur || pvSrc.duration || 0; }
+  setTrack(n) {
+    if (n === this.track) return;
+    this.track = n;
+    this.gen++;
+    this.cache.clear();
+    this.pending.clear();
+    this.fetching = false;
+    this.stop();
+  }
+  has(t) { return this.cache.has(Math.floor(Math.max(0, t) / SEG)); }
+  seg(k) {
+    if (this.cache.has(k)) return Promise.resolve(this.cache.get(k));
+    if (this.pending.has(k)) return this.pending.get(k);
+    const gen = this.gen;
+    const p = this.P.mw.call('pcm', { start: k * SEG, dur: SEG, track: this.track }).then((f) => {
+      if (gen !== this.gen) throw new Error('old');
+      const n = Math.max(1, Math.floor(f.length / 2));
+      const buf = actx.createBuffer(2, n, 48000);
+      const L = buf.getChannelData(0), R = buf.getChannelData(1);
+      for (let i = 0; i < n; i++) { L[i] = f[2 * i] || 0; R[i] = f[2 * i + 1] || 0; }
+      this.cache.set(k, buf);
+      this.pending.delete(k);
+      this.sync();
+      return buf;
+    }, (e) => { if (gen === this.gen) this.pending.delete(k); throw e; });
+    this.pending.set(k, p);
+    return p;
+  }
+  ready(t) { return this.seg(Math.floor(Math.max(0, t) / SEG)).then(() => true, () => false); }
+  // Garde ~2 minutes d'avance, une tranche à la fois (le décodage va bien plus vite que la lecture)
+  prefetch(t) {
+    const k0 = Math.floor(Math.max(0, t) / SEG);
+    for (const k of [...this.cache.keys()]) if (k < k0 - 1 || k > k0 + 6) this.cache.delete(k);
+    if (this.fetching) return;
+    const last = this.dur ? Math.floor(this.dur / SEG) : k0 + 4;
+    for (let k = k0; k <= Math.min(last, k0 + 4); k++) {
+      if (this.cache.has(k)) continue;
+      if (this.pending.has(k)) return;
+      this.fetching = true;
+      const gen = this.gen;
+      this.seg(k).catch(() => {}).finally(() => { if (gen === this.gen) { this.fetching = false; this.prefetch(pvSrc.currentTime); } });
+      return;
+    }
+  }
+  stop() {
+    for (const s of this.srcs.values()) { try { s.stop(); } catch {} }
+    this.srcs.clear();
+    this.anchor = null;
+  }
+  // Cale le son sur l'image de la diffusion (appelé à chaque évènement de lecture et toutes les 200 ms)
+  sync() {
+    const S = pvSrc;
+    if (party !== this.P) return;
+    this.prefetch(S.currentTime);
+    if (S.paused || S.seeking || S.ended || S.readyState < 3) { if (this.anchor) this.stop(); return; }
+    const a = actx.currentTime, m = S.currentTime;
+    if (this.anchor && Math.abs(m - (this.anchor.m + (a - this.anchor.a))) > 0.08) this.stop();
+    if (!this.anchor) this.anchor = { m, a };
+    const { m: m0, a: a0 } = this.anchor;
+    const soon = a + 0.03;
+    for (let k = Math.floor(m / SEG); k <= Math.floor((m + 45) / SEG); k++) {
+      const buf = this.cache.get(k);
+      if (!buf || this.srcs.has(k)) continue;
+      let when = a0 + (k * SEG - m0), off = 0;
+      if (when < soon) { off = soon - when; when = soon; }
+      if (off >= buf.duration) continue;
+      const s = actx.createBufferSource();
+      s.buffer = buf;
+      s.connect(this.out);
+      s.start(when, off);
+      s.onended = () => { if (this.srcs.get(k) === s) this.srcs.delete(k); };
+      this.srcs.set(k, s);
+    }
+  }
+  setD(D) { try { this.delay.delayTime.setTargetAtTime(Math.max(0, D - (actx.outputLatency || 0)), actx.currentTime, 0.4); } catch {} }
+  setVol(v) { this.local.gain.value = v; }
+  destroy() {
+    this.gen++;
+    this.stop();
+    try { this.out.disconnect(); this.delay.disconnect(); this.local.disconnect(); } catch {}
+  }
+}
+for (const ev of ['playing', 'pause', 'seeking', 'seeked', 'waiting', 'ended', 'canplay']) pvSrc.addEventListener(ev, () => party?.audio?.sync());
+const trackLabel = (s, i) => [langName(s.lang), s.title && s.title !== langName(s.lang) ? s.title : ''].filter(Boolean).join(' · ') || `Piste ${i + 1}`;
+// Analyse le fichier : quelles langues, quels sous-titres, et faut-il décoder le son nous-mêmes ?
+async function setupMedia(P, file) {
+  P.audio?.destroy();
+  P.audio = null;
+  P.info = null;
+  P.subs = null;
+  P.subCache = new Map();
+  P.strack = -1;
+  clearInterval(P.subT);
+  showSub('');
+  P.sw?.stop();
+  P.sw = null;
+  try { movieNode.disconnect(P.dest); } catch {}
+  movieNode.connect(P.dest);
+  pvMain.muted = false;
+  let probe = null;
+  try {
+    P.mw = P.mw || new MediaWorker();
+    probe = await P.mw.call('open', { file });
+  } catch {
+    if (party === P) toast('Analyse du son impossible : le son du fichier est utilisé tel quel');
+    return;
+  }
+  if (party !== P) return;
+  const st = probe.streams || [];
+  const audio = st.filter((s) => s.codec_type === 'audio').map((s) => ({ codec: s.codec_name, lang: s.tags?.language, title: s.tags?.title, def: !!s.disposition?.default, ch: s.channels }));
+  const subs = st.filter((s) => s.codec_type === 'subtitle').map((s) => ({ codec: s.codec_name, lang: s.tags?.language, title: s.tags?.title, def: !!s.disposition?.default,
+    forced: !!s.disposition?.forced, text: TEXT_SUBS.test(s.codec_name || '') }));
+  P.info = { audio, subs, dur: +probe.format?.duration || 0 };
+  P.atrack = Math.max(0, audio.findIndex((a) => a.def));
+  // Son lisible par le navigateur et une seule langue : rien à faire. Sinon on décode nous-mêmes.
+  if (audio.length > 1 || (audio[0] && !NATIVE_AUDIO.test(audio[0].codec || ''))) {
+    try { movieNode.disconnect(P.dest); } catch {}
+    pvMain.muted = true;
+    P.audio = new MovieAudio(P, P.atrack);
+    await P.audio.ready(pvSrc.currentTime);
+  }
+  const ds = subs.findIndex((s) => s.text && (s.def || s.forced));
+  if (ds >= 0) loadSubs(P, ds);
+  renderTrackMenu();
+}
+async function setAudioTrack(i) {
+  const P = party;
+  if (P?.role !== 'host' || !P.info?.audio[i] || i === P.atrack) return;
+  P.atrack = i;
+  if (!P.audio) {
+    try { movieNode.disconnect(P.dest); } catch {}
+    pvMain.muted = true;
+    P.audio = new MovieAudio(P, i);
+  } else P.audio.setTrack(i);
+  renderTrackMenu();
+  toast(`🔊 ${trackLabel(P.info.audio[i], i)}`);
+  // Le temps de décoder la nouvelle langue, le film attend (pour tout le monde)
+  if (P.playing && !P.audio.has(pvSrc.currentTime)) { pvSrc.pause(); playSource(P); }
+  else P.audio.ready(pvSrc.currentTime);
+}
+
+// --- sous-titres : l'admin les affiche au rythme de sa copie (calée sur les spectateurs) et les envoie à tous ---
+function parseSrt(txt) {
+  const cues = [];
+  const t = (h, m, s, ms) => +h * 3600 + +m * 60 + +s + +ms / 1000;
+  for (const b of String(txt).replace(/\r/g, '').split(/\n\s*\n/)) {
+    const m = b.match(/(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)[^\n]*\n([\s\S]*)/);
+    if (m && m[9].trim()) cues.push({ s: t(m[1], m[2], m[3], m[4]), e: t(m[5], m[6], m[7], m[8]), x: m[9].trim().slice(0, 300) });
+  }
+  return cues.sort((a, b) => a.s - b.s);
+}
+const subHtml = (x) => esc(String(x || '').replace(/\{\\[^}]*\}/g, '').replace(/<(?!\/?[ibu]>)[^>]*>/gi, '').slice(0, 300))
+  .replace(/&lt;(\/?[ibu])&gt;/gi, '<$1>').replace(/\n/g, '<br>');
+function showSub(x) {
+  const el = $('pvSubs');
+  const h = subHtml(x);
+  if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h ? `<span>${h}</span>` : ''; }
+  el.hidden = !h;
+}
+async function loadSubs(P, i) {
+  P.strack = i;
+  P.subs = null;
+  clearInterval(P.subT);
+  setSubText(P, '');
+  if (i >= 0) {
+    if (P.subCache.has(i)) P.subs = P.subCache.get(i);
+    else {
+      P.subLoading = i;
+      renderTrackMenu();
+      try {
+        // Un second décodeur s'en charge : le son du film n'est jamais ralenti
+        if (!P.sw) { P.sw = new MediaWorker(); P.swOpen = P.sw.call('open', { file: P.file }); }
+        await P.swOpen;
+        const cues = parseSrt(await P.sw.call('subs', { track: i }));
+        P.subCache.set(i, cues);
+        if (party === P && P.strack === i) P.subs = cues;
+      } catch { if (party === P) toast('Sous-titres indisponibles'); }
+      if (P.subLoading === i) P.subLoading = null;
+    }
+    if (party === P && P.subs) P.subT = setInterval(() => subTick(P), 50);
+  }
+  if (party === P) renderTrackMenu();
+}
+function setSubText(P, x) {
+  if (P.subText === x) return;
+  P.subText = x;
+  showSub(x);
+  const m = JSON.stringify({ k: 'sub', x });
+  for (const L of P.links.values()) linkSendRaw(L, m);
+}
+function subTick(P) {
+  if (party !== P || !P.subs) return;
+  const t = pvMain.currentTime;
+  const c = P.subs;
+  let i = P.subI || 0;
+  if (i >= c.length || c[i].s > t) i = 0;
+  while (i < c.length - 1 && c[i + 1].s <= t) i++;
+  P.subI = i;
+  setSubText(P, c[i] && c[i].s <= t && t < c[i].e ? c[i].x : '');
+}
+function renderTrackMenu() {
+  const P = party;
+  const m = $('pvTrackMenu');
+  $('pvTracks').hidden = P?.role !== 'host';
+  if (!P || P.role !== 'host') return;
+  const info = P.info;
+  if (!info) { m.innerHTML = '<p>Analyse du fichier…</p>'; return; }
+  const a = info.audio.map((s, i) => `<button type="button" data-atrack="${i}" class="${i === P.atrack ? 'on' : ''}">${esc(trackLabel(s, i))}</button>`).join('') || '<p>Aucune piste son</p>';
+  const s = `<button type="button" data-strack="-1" class="${P.strack < 0 ? 'on' : ''}">Aucun</button>` + info.subs.map((x, i) =>
+    `<button type="button" data-strack="${i}" class="${i === P.strack ? 'on' : ''}"${x.text ? '' : ' disabled'}>${esc(trackLabel(x, i))}${x.text ? '' : ' (image, non pris en charge)'}${P.subLoading === i ? ' · préparation…' : ''}</button>`).join('');
+  m.innerHTML = `<b>🔊 Langue du film</b>${a}<b>💬 Sous-titres</b>${s}`;
+}
+$('pvTracks').addEventListener('click', (e) => { e.stopPropagation(); renderTrackMenu(); $('pvTrackMenu').hidden = !$('pvTrackMenu').hidden; pvWake(); });
+$('pvTrackMenu').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const P = party;
+  const a = e.target.closest('[data-atrack]'), s = e.target.closest('[data-strack]');
+  if (a) setAudioTrack(+a.dataset.atrack);
+  else if (s && P?.role === 'host' && +s.dataset.strack !== P.strack) loadSubs(P, +s.dataset.strack);
+});
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#pvTrackMenu, #pvTracks')) $('pvTrackMenu').hidden = true; });
+
+// --- fin du film à deux : on reste en appel normal au lieu de couper net ---
+function partyToCall(L, id) {
+  const P = party;
+  if (!P || P.links.get(L.pk) !== L || !L.up || call || !PARTY_RE.test(id)) return false;
+  P.links.delete(L.pk);
+  L.timers.forEach(clearTimeout);
+  clearTimeout(L.dropT);
+  for (const t of [L.tr.mv, L.tr.ma]) t?.sender.replaceTrack(null).catch(() => {});
+  const c = call = { id, peer: L.pk, role: P.role === 'host' ? 'caller' : 'callee', video: false, facing: P.facing, state: 'active',
+    pc: L.pc, dc: L.dc, stream: P.mic || new MediaStream(), cam: P.cam, vt: L.tr.cam, at: L.tr.mic, startAt: Date.now(), timers: [],
+    muted: !!P.muted || !micTrack(), rMuted: !!L.muted, rCam: !!L.cam, usedVideo: !!(P.cam || L.cam), answered: true, gotOffer: true };
+  P.mic = null;   // le micro et la caméra passent à l'appel : la fin de la soirée ne les coupe pas
+  P.cam = null;
+  L.dc.onmessage = (ev) => onCallCtl(c, ev);
+  L.dc.onopen = null;
+  L.dc.onclose = null;
+  L.pc.ontrack = null;
+  L.pc.onconnectionstatechange = () => onPcState(L.pc);
+  L.pc.oniceconnectionstatechange = () => onPcState(L.pc);
+  const au = $('callAudio');
+  au.srcObject = L.audio?.srcObject || null;
+  au.play().catch(() => {});
+  if (L.audio) { L.audio.srcObject = null; L.audio.remove(); }
+  L.meter?.stop();
+  const rt = L.tr.mic?.receiver.track;
+  c.meter = rt ? meter(rt, (on) => { if (call === c) $('callScreen').classList.toggle('speaking', on); }) : null;
+  $('callRemote').srcObject = L.tr.cam ? new MediaStream([L.tr.cam.receiver.track]) : null;
+  $('callRemote').play().catch(() => {});
+  $('callLocal').srcObject = c.cam ? new MediaStream([c.cam]) : null;
+  c.clock = setInterval(updateCallClock, 1000);
+  return true;
+}
+function finishToCall(L, id) {
+  if (!partyToCall(L, id)) return false;
+  leaveParty('');
+  showCall();
+  callCtl();
+  toast('🎬 Fin du film · vous restez en appel');
+  return true;
+}
+
 // --- lancer (admin) ---
 function openPartyModal() {
   if (!isAdmin) { toast('Seuls les admins peuvent lancer une soirée film'); return; }
@@ -2640,7 +2952,13 @@ function openPartyModal() {
 $('partyBtn').addEventListener('click', openPartyModal);
 $('partyCancel').addEventListener('click', () => { $('partyModal').hidden = true; });
 $('partyModal').addEventListener('click', (e) => { if (e.target === $('partyModal')) $('partyModal').hidden = true; });
-const niceName = (f) => f.name.replace(/\.[^.]+$/, '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+// « Game.Of.Thrones.S06E01.MULTi.[1080p].BluRay.x264-PopHD.mkv » -> « Game Of Thrones S06E01 »
+const niceName = (f) => {
+  let n = f.name.replace(/\.[^.]+$/, '').replace(/[._]+/g, ' ').replace(/\s*[[(][^\])]*[\])]\s*/g, ' ');
+  const ep = n.match(/^(.*?\bS\d{1,2}\s?E\d{1,3}\b)/i);
+  n = ep ? ep[1] : n.replace(/\b(MULTi|VFF|VFQ|VFI|VOSTFR|TRUEFRENCH|FRENCH|SUBFRENCH|2160p|1080p|720p|480p|4K|UHD|BluRay|BDRip|BRRip|WEB-?DL|WEBRip|HDTV|DVDRip|x26[45]|H\s?26[45]|HEVC|10bit|HDR)\b.*$/i, '');
+  return n.replace(/\s+/g, ' ').replace(/[\s-]+$/, '').trim() || f.name;
+};
 $('partyFile').addEventListener('change', () => {
   const f = $('partyFile').files[0];
   $('partyGo').disabled = !f;
@@ -2676,6 +2994,8 @@ async function startParty(file, title) {
   if (!P.mv) { leaveParty(); toast('Diffusion impossible sur ce navigateur (essaie Chrome)'); return; }
   try { P.mv.contentHint = 'motion'; P.ma.contentHint = 'music'; } catch {}
   P.movie = new MediaStream([P.mv, P.ma]);
+  P.file = file;
+  P.probing = setupMedia(P, file).finally(() => { P.probing = null; if (party === P) renderParty(); });
   try { P.mic = await getMic(); } catch { toast('Micro refusé : tu peux regarder sans parler'); }
   if (party !== P) { P.mic?.getTracks().forEach((t) => t.stop()); return; }
   setMyMeter();
@@ -2714,6 +3034,8 @@ async function changeEpisode(file) {
   if (old && old !== t) old.stop();
   P.title = cleanTitle(niceName(file)) || P.title;
   P.started = false;
+  P.file = file;
+  P.probing = setupMedia(P, file).finally(() => { P.probing = null; if (party === P) renderParty(); });
   broadcastSt('ep', pk);
   setMediaSession(true);
   renderParty();
@@ -2727,9 +3049,9 @@ function hostCmd(a, by = pk, t = NaN) {
   if (P?.role !== 'host') return;
   if (a === 'play') {
     if (pvSrc.ended) { pvSrc.currentTime = 0; pvMain.pause(); pvMain.currentTime = 0; }
-    pvSrc.play().catch(() => {});
     P.playing = true;
     P.started = true;
+    playSource(P);
   } else if (a === 'pause') {
     pvSrc.pause();
     // Resynchro à la pause : tout le monde se cale sur la position la plus proche du début
@@ -2746,10 +3068,19 @@ function hostCmd(a, by = pk, t = NaN) {
     // Ma copie repart du même point, après le délai des spectateurs
     pvMain.pause();
     pvMain.currentTime = x;
+    // Son pas encore décodé à cet endroit : le film attend une seconde, pour tout le monde
+    if (P.playing && P.audio && !P.audio.has(x)) { pvSrc.pause(); playSource(P); }
   } else return;
   broadcastSt(a, by);
   flashParty(a, by);
   renderParty();
+}
+async function playSource(P) {
+  if (P.probing) { P.busy = 'Analyse du son du film…'; renderParty(); await P.probing; }
+  if (party === P && P.audio && !P.audio.has(pvSrc.currentTime)) { P.busy = 'Chargement du son…'; renderParty(); await P.audio.ready(pvSrc.currentTime); }
+  if (party !== P) return;
+  if (P.busy) { P.busy = ''; renderParty(); }
+  if (P.playing) pvSrc.play().catch(() => {});
 }
 function partyCmd(a, t) {
   const P = party;
@@ -2762,7 +3093,7 @@ function partyCmd(a, t) {
 const togglePlay = () => partyCmd(partyPos().playing ? 'pause' : 'play');
 function stMsg(a, by) {
   const P = party;
-  return { k: 'st', playing: !!P.playing, t: +(pvSrc.currentTime || 0).toFixed(3), dur: pvSrc.duration || 0, title: P.title, a: a || '', by: by || '', n: P.n };
+  return { k: 'st', playing: !!P.playing, t: +(pvSrc.currentTime || 0).toFixed(3), dur: pvSrc.duration || 0, title: P.title, a: a || '', by: by || '', n: P.n, sub: P.subText || '' };
 }
 function broadcastSt(a, by) {
   const P = party;
@@ -2775,6 +3106,7 @@ function onPartySt(d) {
   const P = party;
   P.st = { playing: !!d.playing, t: +d.t || 0, dur: +d.dur || 0, at: Date.now() };
   if (typeof d.title === 'string' && d.title) P.title = cleanTitle(d.title);
+  if (typeof d.sub === 'string') showSub(d.sub);
   P.playing = P.st.playing;
   P.started = P.started || P.st.playing || P.st.t > 0.5;
   if (d.a === 'ep') P.started = P.st.playing;
@@ -2797,6 +3129,7 @@ function partyTick() {
   P.tick = (P.tick || 0) + 1;
   if (P.role === 'host') {
     followSource(P);
+    P.audio?.sync();
     if (P.tick % 5 === 0) broadcastSt();
   } else if (P.tick % 10 === 0) reportLatency(P);
   updatePartyTime();
@@ -2858,6 +3191,7 @@ function updateD() {
   if (P?.role !== 'host') return;
   const lats = [...P.links.values()].filter((L) => L.movie && L.up && L.lat).map((L) => L.lat);
   P.D = lats.length ? Math.max(...lats) : 0.3;
+  P.audio?.setD(P.D);
 }
 
 // --- connexions (une par personne : admin ↔ spectateur avec le film, spectateur ↔ spectateur pour la voix) ---
@@ -3049,6 +3383,8 @@ function onLinkMsg(L, raw) {
   else if (d.k === 'cmd' && P.role === 'host' && ['play', 'pause', 'seek'].includes(d.a)) hostCmd(d.a, L.pk, +d.t);
   else if (d.k === 'lat' && P.role === 'host') { L.lat = Math.max(0.03, Math.min(2.5, (+d.d || 0) / 1000)); updateD(); }
   else if (d.k === 'end' && L.pk === P.host) leaveParty('La soirée film est terminée 🍿');
+  else if (d.k === 'sub' && L.pk === P.host) showSub(typeof d.x === 'string' ? d.x : '');
+  else if (d.k === 'tocall' && typeof d.id === 'string') finishToCall(L, d.id);
   else if (d.k === 'bye') { L.bye = true; dropLink(L); }
 }
 // Les spectateurs se connectent aussi entre eux pour se parler (le plus « petit » identifiant appelle l'autre)
@@ -3127,6 +3463,13 @@ function leaveParty(msg) {
   P.mic?.getTracks().forEach((t) => t.stop());
   P.cam?.stop();
   P.mv?.stop();
+  P.audio?.destroy();
+  P.mw?.stop();
+  P.sw?.stop();
+  clearInterval(P.subT);
+  showSub('');
+  $('pvTrackMenu').hidden = true;
+  pvMain.muted = false;
   if (P.dest && movieNode) { try { movieNode.disconnect(P.dest); } catch {} }
   for (const el of [pvSrc, pvMain]) { el.pause(); el.playbackRate = 1; el.srcObject = null; el.removeAttribute('src'); el.load(); }
   if (P.url) URL.revokeObjectURL(P.url);
@@ -3218,6 +3561,7 @@ function renderParty() {
   $('pvCam').classList.toggle('lit', !!P.cam);
   $('pvFlip').hidden = !(P.cam && camCount > 1);
   $('pvEp').hidden = P.role !== 'host';
+  $('pvTracks').hidden = P.role !== 'host';
   $('pvLeave').textContent = P.role === 'host' ? 'Terminer' : 'Quitter';
   $('pvPip').hidden = !document.pictureInPictureEnabled;
   // Message au centre de l'écran
@@ -3334,7 +3678,7 @@ $('partyScreen').addEventListener('pointerdown', (e) => {
   // Toucher la vidéo : affiche les contrôles (et sur ordi, un clic met pause)
   if (e.target.closest('#pvStage') && !wasIdle && e.pointerType === 'mouse' && e.button === 0) togglePlay();
 });
-for (const [id, ic] of [['pvBack', 'back'], ['pvFwd', 'fwd'], ['pvFlip', 'flip'], ['pvEp', 'folder'], ['pvPip', 'pip'], ['pvFull', 'full'], ['pvMin', 'down']]) $(id).innerHTML = ICON[ic];
+for (const [id, ic] of [['pvTracks', 'cc'], ['pvBack', 'back'], ['pvFwd', 'fwd'], ['pvFlip', 'flip'], ['pvEp', 'folder'], ['pvPip', 'pip'], ['pvFull', 'full'], ['pvMin', 'down']]) $(id).innerHTML = ICON[ic];
 $('pvStage').addEventListener('dblclick', () => $('pvFull').click());
 $('pvPlay').addEventListener('click', togglePlay);
 $('pvBack').addEventListener('click', () => partyCmd('seek', partyPos().t - 10));
@@ -3360,7 +3704,7 @@ $('pvSeek').addEventListener('change', () => {
 $('pvVol').addEventListener('input', () => {
   const v = +$('pvVol').value;
   pvMain.volume = v;
-  if (party) party.vol = v;
+  if (party) { party.vol = v; party.audio?.setVol(v); }
   store.set('bavard.pvol', String(v));
 });
 $('pvMin').addEventListener('click', (e) => {
@@ -3373,6 +3717,14 @@ $('pvMin').addEventListener('click', (e) => {
 });
 $('pvLeave').addEventListener('click', () => {
   if (!party) return;
+  // À deux : le film s'arrête mais vous restez en appel normal
+  const up = [...party.links.values()].filter((L) => L.up);
+  const other = party.role === 'host' ? (up.length === 1 ? up[0] : null) : (up.length === 1 && up[0].pk === party.host ? up[0] : null);
+  if (other && !call) {
+    const id = toHex(crypto.getRandomValues(new Uint8Array(8)));
+    linkSend(other, { k: 'tocall', id });
+    if (finishToCall(other, id)) return;
+  }
   if (party.role === 'host' && [...party.links.values()].some((L) => L.up) && !confirm('Terminer la soirée film pour tout le monde ?')) return;
   leaveParty(party.role === 'host' ? 'Soirée film terminée' : '');
 });
