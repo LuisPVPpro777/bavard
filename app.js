@@ -2749,6 +2749,8 @@ class MovieAudio {
     }
   }
   stop() {
+    this.fix = 0;
+    if (pvSrc.playbackRate !== 1) pvSrc.playbackRate = 1;
     for (const s of this.srcs.values()) { try { s.stop(); } catch {} }
     this.srcs.clear();
     this.anchor = null;
@@ -2760,7 +2762,18 @@ class MovieAudio {
     this.prefetch(S.currentTime);
     if (S.paused || S.seeking || S.ended || S.readyState < 3) { if (this.anchor) this.stop(); return; }
     const a = actx.currentTime, m = S.currentTime;
-    if (this.anchor && Math.abs(m - (this.anchor.m + (a - this.anchor.a))) > 0.08) this.stop();
+    if (this.anchor) {
+      // Le son est le maître : si l'image dérive, on ajuste très légèrement sa vitesse (invisible, et sans toucher au son)
+      const drift = m - (this.anchor.m + (a - this.anchor.a));
+      if (Math.abs(drift) > 0.5) { S.playbackRate = 1; this.stop(); }
+      else {
+        // Paliers avec hystérésis : la vitesse ne change que rarement
+        if (!this.fix && Math.abs(drift) > 0.04) this.fix = drift > 0 ? -1 : 1;
+        else if (this.fix && (Math.abs(drift) < 0.01 || Math.sign(-drift) !== this.fix)) this.fix = 0;
+        const r = 1 + 0.01 * (this.fix || 0);
+        if (S.playbackRate !== r) S.playbackRate = r;
+      }
+    }
     if (!this.anchor) this.anchor = { m, a };
     const { m: m0, a: a0 } = this.anchor;
     const soon = a + 0.03;
@@ -2778,7 +2791,7 @@ class MovieAudio {
       this.srcs.set(k, s);
     }
   }
-  setD(D) { try { this.delay.delayTime.setTargetAtTime(Math.max(0, D - (actx.outputLatency || 0)), actx.currentTime, 0.4); } catch {} }
+  setD(D) { try { this.delay.delayTime.cancelScheduledValues(actx.currentTime); this.delay.delayTime.setValueAtTime(Math.max(0, D - (actx.outputLatency || 0)), actx.currentTime); } catch {} }
   setVol(v) { this.local.gain.value = v; }
   destroy() {
     this.gen++;
@@ -3524,9 +3537,13 @@ function hostCmd(a, by = pk, t = NaN) {
     if (pvSrc.ended) { pvSrc.currentTime = 0; pvMain.pause(); pvMain.currentTime = 0; }
     P.playing = true;
     P.started = true;
+    applyD(P, false);   // le délai mesuré est pris maintenant, sans gêne
+    P.playAt = Date.now();
+    P.earlyFix = false;
     playSource(P);
   } else if (a === 'pause') {
     pvSrc.pause();
+    applyD(P, false);
     // Resynchro à la pause : tout le monde se cale sur la position la plus proche du début
     // (ma copie, décalée comme chez les spectateurs) ; la diffusion renvoie exactement cette image
     const x = Math.min(pvSrc.currentTime, P.started && pvMain.currentTime > 0 ? pvMain.currentTime : pvSrc.currentTime);
@@ -3537,6 +3554,9 @@ function hostCmd(a, by = pk, t = NaN) {
     P.playing = false;
   } else if (a === 'seek' && Number.isFinite(t)) {
     const x = Math.max(0, Math.min(t, (pvSrc.duration || t + 1) - 0.2));
+    applyD(P, false);
+    P.playAt = Date.now();
+    P.earlyFix = false;
     pvSrc.currentTime = x;
     // Ma copie repart du même point, après le délai des spectateurs
     pvMain.pause();
@@ -3637,17 +3657,23 @@ function followSource(P) {
   }
   const target = S.currentTime - D;
   if (V.paused) {
-    if (target >= V.currentTime - 0.02) {
-      if (target - V.currentTime > 0.3) V.currentTime = target;
-      V.playbackRate = 1;
+    // Départ au bon moment, un peu en avance pour compenser le temps que met le navigateur à lancer la lecture
+    const lag = P.vLag ?? 0.2;
+    if (target - V.currentTime > 0.6) V.currentTime = target + 0.5;
+    else if (target >= V.currentTime - lag) {
+      V.playbackRate = P.audio ? S.playbackRate : 1;
       V.play().catch(() => {});
+      P.vStartAt = Date.now();
     }
     return;
   }
+  // Les deux lecteurs tournent sur la même horloge : une fois calés, ils le restent.
+  // Aucun réglage de vitesse sur le son ; si jamais ça décroche, on se recale à l'arrêt (net, sans rembobinage audible).
   const err = V.currentTime - target;
-  if (Math.abs(err) > 1.5) { V.currentTime = Math.max(0, target); return; }
-  const rate = Math.abs(err) < 0.04 ? 1 : 1 - Math.max(-0.08, Math.min(0.08, err * 0.6));
-  if (Math.abs(V.playbackRate - rate) > 0.003) V.playbackRate = rate;
+  const rate = P.audio ? S.playbackRate : 1;
+  if (V.playbackRate !== rate) V.playbackRate = rate;
+  if (P.vStartAt && Date.now() - P.vStartAt > 1500) { P.vLag = Math.max(0, Math.min(0.8, (P.vLag ?? 0.2) - err * 0.8)); P.vStartAt = 0; }
+  if (Math.abs(err) > 0.35 && Date.now() - (P.fixAt || 0) > 4000) { P.fixAt = Date.now(); V.pause(); V.currentTime = Math.max(0, target + 0.5); }
 }
 // Délai réel chez le spectateur : réseau + tampon anti-saccades + décodage
 async function reportLatency(P) {
@@ -3675,8 +3701,18 @@ function updateD() {
   const P = party;
   if (P?.role !== 'host') return;
   const lats = [...P.links.values()].filter((L) => L.movie && L.up && L.lat).map((L) => L.lat);
-  P.D = lats.length ? Math.max(...lats) : 0.3;
+  P.Dm = lats.length ? Math.max(...lats) : 0.3;
+  // Au tout début de la lecture on se cale une fois ; ensuite on ne bouge plus (sauf gros écart),
+  // le nouveau délai sera pris à la prochaine pause / reprise / avance
+  const early = Date.now() - (P.playAt || 0) < 12000;
+  if (Math.abs(P.Dm - P.D) > (early && !P.earlyFix ? 0.06 : 0.6)) { if (early) P.earlyFix = true; applyD(P, true); }
+}
+function applyD(P, live) {
+  if (!P.Dm || Math.abs(P.Dm - P.D) < 0.005) return;
+  P.D = P.Dm;
   P.audio?.setD(P.D);
+  // Pendant la lecture : un seul petit recalage de ma copie
+  if (live && P.playing && !pvSrc.paused) { pvMain.currentTime = Math.max(0, pvSrc.currentTime - P.D); P.fixAt = Date.now(); }
 }
 
 // --- connexions (une par personne : admin ↔ spectateur avec le film, spectateur ↔ spectateur pour la voix) ---
