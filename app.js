@@ -4,7 +4,8 @@
 import { SimplePool, generateSecretKey, getPublicKey, finalizeEvent, nip44 } from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.7.2/+esm';
 import { fxKey, playFx } from './effects.js?v=4';
 
-const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
+// Plusieurs relais, dont certains hors Cloudflare (bloqué par moments en Espagne)
+const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.snort.social', 'wss://nostr.data.haus', 'wss://nostr.sathoarder.com', 'wss://relay.angor.io'];
 const ROOM = 'bavard-global-chat-v2';
 const REPO = 'LuisPVPpro777/bavard';
 const KIND_MSG = 4269;        // message
@@ -160,7 +161,7 @@ const pool = new SimplePool();
 const messages = new Map();   // id -> {id, pk, n, m, c, e, a, r, rq, at, status}
 const reactions = new Map();  // `${msg}|${pk}|${x}` -> {msg, pk, x, on, at}
 const edits = new Map();      // msgId -> {msg, pk, m, at}
-const deletions = new Map();  // msgId -> Set(pk de qui a supprimé)
+const deletions = new Map();  // msgId -> Map(pk de qui a supprimé -> { at, on }) ; on = false : restauré
 const votes = new Map();      // `${sondage}|${pk}` -> {poll, pk, o, at}
 const outbox = new Map();     // id -> événement signé (pour « Réessayer »)
 const profiles = new Map();   // pk -> {n, c, e, img, a, at}
@@ -232,7 +233,7 @@ const crown = (u) => (u.a ? '<span class="crown" title="Admin">👑</span>' : ''
 function isDeleted(m) {
   const s = m && deletions.get(m.id);
   if (!s) return false;
-  for (const p of s) if (p === m.pk || who(p).a) return true;
+  for (const [p, x] of s) if (x.on && (p === m.pk || who(p).a)) return true;
   return false;
 }
 const preview = (m) => textOf(m) || (m.aud ? '🎤 Message vocal' : m.gif && !m.img ? 'GIF' : m.img ? '📷 Image' : '');
@@ -259,7 +260,6 @@ function addMessage(o, status = '') {
   const poll = cleanPoll(o.poll);
   const aud = validAud(o.aud) ? o.aud : '';
   if (!isId(o.id) || typeof (o.m ?? '') !== 'string' || (!String(o.m ?? '').trim() && !img && !gif && !o.del && !poll && !aud)) return false;
-  if (o.del) addDelete(o.id, o.pk);
   const known = messages.get(o.id);
   if (known) { if (known.status && !status) { known.status = ''; queueRender(); } return false; }
   messages.set(o.id, {
@@ -309,10 +309,12 @@ function addVote(o) {
   votes.set(key, { poll: o.poll, pk: o.pk, o: o.o, at: o.at });
   queueRender();
 }
-function addDelete(msg, p) {
+function addDelete(msg, p, at = 0, on = true) {
   if (!isId(msg) || typeof p !== 'string') return;
-  if (!deletions.has(msg)) deletions.set(msg, new Set());
-  deletions.get(msg).add(p);
+  if (!deletions.has(msg)) deletions.set(msg, new Map());
+  const cur = deletions.get(msg).get(p);
+  if (cur && cur.at > at) return;
+  deletions.get(msg).set(p, { at, on });
   queueRender();
 }
 function reactionsByMsg() {
@@ -370,7 +372,8 @@ function msgHtml(m, first, reacts) {
   const msrc = gone ? '' : m.img ? mediaSrc(m.img) : m.gif;
   const font = u.f ? ` f-${u.f}` : '';
   const media = msrc ? `<img class="media${m.gif && !m.img ? ' gif' : ''} ${m.status}" src="${esc(msrc)}" alt="${m.gif ? 'GIF' : 'Image'}" loading="lazy" data-full>` : '';
-  const body = gone ? `<div class="text deleted">${ICON.ban}Ce message a été supprimé</div>`
+  const restore = deleted && myDeletion(m) ? '<button type="button" class="restore-btn" data-act="restore">Restaurer</button>' : '';
+  const body = gone ? `<div class="text deleted">${ICON.ban}Ce message a été supprimé${restore}</div>`
     : m.poll ? pollHtml(m)
     : text || edited ? `<div class="text${big}${font} ${m.status}"${fk ? ` data-fx="${esc(fk)}" title="Rejouer l’effet"` : ''}>${fk ? `<span class="fx-e">${esc(text.trim())}</span>` : linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}${tk}</div>` : '';
   const tkRow = tk && !(body && !m.poll && !gone && (text || edited)) ? `<div class="ticks-row">${tk}</div>` : '';
@@ -379,7 +382,7 @@ function msgHtml(m, first, reacts) {
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
       <div class="content">
         ${first ? `<div class="head"><b class="name" data-pk="${m.pk}" style="color:${nameColor(u.c)}">${esc(u.n)}</b>${crown(u)}<time title="${dayFmt.format(m.at * 1000)}">${hm(m.at)}</time></div>` : ''}
-        ${deleted && isAdmin ? `<div class="del-tag">${ICON.trash}Supprimé · visible seulement par les admins</div>` : ''}${body}${media}${!gone && text ? ytWatchHtml(text) : ''}${m.aud && !gone ? voiceHtml(m) : ''}${tkRow}${m.status === 'failed' ? `<div class="retry-row">Pas envoyé · <button type="button" data-act="retry">↻ Réessayer</button> · <button type="button" data-act="discard">Effacer</button></div>` : ''}
+        ${deleted && isAdmin ? `<div class="del-tag">${ICON.trash}Supprimé · visible seulement par les admins${restore}</div>` : ''}${body}${media}${!gone && text ? ytWatchHtml(text) : ''}${m.aud && !gone ? voiceHtml(m) : ''}${tkRow}${m.status === 'failed' ? `<div class="retry-row">Pas envoyé · <button type="button" data-act="retry">↻ Réessayer</button> · <button type="button" data-act="discard">Effacer</button></div>` : ''}
         ${chips}
       </div>
     </div>
@@ -534,7 +537,7 @@ function onEvent(e) {
     }
     case KIND_REACT: addReaction({ msg: tagValue(e, 'e'), pk: e.pubkey, x: d.x, on: d.on, at: e.created_at }); break;
     case KIND_EDIT: addEdit({ msg: tagValue(e, 'e'), pk: e.pubkey, m: d.m, at: e.created_at }); break;
-    case KIND_DELETE: addDelete(tagValue(e, 'e'), e.pubkey); break;
+    case KIND_DELETE: addDelete(tagValue(e, 'e'), e.pubkey, e.created_at, !d.r); break;
     case KIND_VOTE: addVote({ poll: tagValue(e, 'e'), pk: e.pubkey, o: d.o, at: e.created_at }); break;
     case KIND_ACTION: onAction(e, d); break;
     case KIND_PROFILE: if (e.pubkey !== pk) upsertProfile(e.pubkey, d, e.created_at, true); break;
@@ -624,12 +627,22 @@ function sendEdit(msg, text) {
   addEdit({ msg: msg.id, pk, m: text, at: evt.created_at + 0.5 });
   publish(evt).catch(() => toast('Modification non envoyée'));
 }
+const myDeletion = (m) => !!deletions.get(m.id)?.get(pk)?.on;
 function sendDelete(m) {
-  const evt = sign(KIND_DELETE, {}, [['e', m.id]]);
-  addDelete(m.id, pk);
+  const at = Math.max(now(), (deletions.get(m.id)?.get(pk)?.at || 0) + 1);
+  const evt = sign(KIND_DELETE, {}, [['e', m.id]], at);
+  addDelete(m.id, pk, at, true);
   if (mode?.msg?.id === m.id) setMode(null);
   publish(evt).catch(() => toast('Suppression non envoyée'));
   // L'original reste sur les relais : il est masqué pour tout le monde, sauf les admins
+}
+// Annuler sa propre suppression (seule la personne qui a supprimé peut le faire)
+function sendRestore(m) {
+  if (!myDeletion(m)) return;
+  const at = Math.max(now(), deletions.get(m.id).get(pk).at + 1);
+  addDelete(m.id, pk, at, false);
+  publish(sign(KIND_DELETE, { r: 1 }, [['e', m.id]], at)).catch(() => toast('Restauration non envoyée'));
+  toast('Message restauré');
 }
 function toggleReaction(msgId, x) {
   const cur = reactions.get(`${msgId}|${pk}|${x}`);
@@ -647,7 +660,7 @@ async function loadArchive() {
   for (const o of lines(msgs)) addMessage(o);
   for (const o of lines(reacts)) addReaction(o);
   for (const o of lines(eds)) addEdit(o);
-  for (const o of lines(dels)) addDelete(o.msg, o.pk);
+  for (const o of lines(dels)) addDelete(o.msg, o.pk, +o.at || 0, o.on !== false);
   for (const o of lines(vts)) addVote(o);
   for (const [p, d] of Object.entries(parseJson(profs) || {})) if (p !== pk) upsertProfile(p, d, d.at || 0, true);
 }
@@ -764,6 +777,7 @@ list.addEventListener('click', (e) => {
   if (yw) { watchYt(yw.dataset.ytw); return; }
   if (act === 'retry') { const evt = outbox.get(id); if (evt) deliver(evt, !!messages.get(id)?.img); return; }
   if (act === 'discard') { messages.delete(id); outbox.delete(id); queueRender(); return; }
+  if (act === 'restore') { const m = messages.get(id); if (m) sendRestore(m); return; }
   const opt = e.target.closest('[data-vote]');
   if (opt) { const m = messages.get(id); const cur = myVote(id); const o = +opt.dataset.vote; sendVote(id, cur === o ? -1 : o); vibrate(8); return; }
   if (act === 'more') { const r = e.target.closest('[data-act]').getBoundingClientRect(); openMsgMenu(id, r.right, r.bottom + 4); return; }
@@ -4583,7 +4597,8 @@ function panic(e) {
   e?.preventDefault?.();
   if (panicked) return;
   panicked = true;
-  const url = `https://open.spotify.com/track/${LOIC[Math.floor(Math.random() * LOIC.length)]}`;
+  // autoplay=true : l'appli Spotify (ou le lecteur web connecté) lance la chanson toute seule
+  const url = `https://open.spotify.com/track/${LOIC[Math.floor(Math.random() * LOIC.length)]}?autoplay=true`;
   // Plus rien à l'écran, tout de suite
   try { document.body.innerHTML = ''; document.body.style.background = '#000'; } catch {}
   try {

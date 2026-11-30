@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import { verifyEvent } from 'nostr-tools/pure';
 
-const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
+// Plusieurs relais, dont certains hors Cloudflare (bloqué par moments en Espagne)
+const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.snort.social', 'wss://nostr.data.haus', 'wss://nostr.sathoarder.com', 'wss://relay.angor.io'];
 const ROOM = 'bavard-global-chat-v2';
 const KIND_MSG = 4269;
 const KIND_REACT = 4270;
@@ -176,18 +177,25 @@ for (const e of results.flat()) {
     added++;
   } else if (e.kind === KIND_DELETE) {
     const msg = (e.tags.find((t) => t[0] === 'e') || [])[1];
-    if (!isId(msg) || deletions.has(`${msg}|${e.pubkey}`)) continue;
-    deletions.set(`${msg}|${e.pubkey}`, { msg, pk: e.pubkey, at: e.created_at });
+    const prev = deletions.get(`${msg}|${e.pubkey}`);
+    if (!isId(msg) || (prev && prev.at >= e.created_at)) continue;
+    // { r: 1 } = la personne annule sa suppression
+    deletions.set(`${msg}|${e.pubkey}`, { msg, pk: e.pubkey, at: e.created_at, ...(d.r ? { on: false } : {}) });
     added++;
   }
 }
 
 // Messages supprimés (par leur auteur ou un admin) : marqués, et masqués dans chat.txt
+const deletedIds = new Set();
 for (const x of deletions.values()) {
   const m = messages.get(x.msg);
-  if (!m || m.del || !(x.pk === m.pk || profiles[x.pk]?.a)) continue;
+  if (m && x.on !== false && (x.pk === m.pk || profiles[x.pk]?.a)) deletedIds.add(m.id);
+}
+for (const m of messages.values()) {
   // Le message reste dans l'archive (les admins peuvent encore le voir), marqué comme supprimé
-  messages.set(m.id, { ...m, del: 1 });
+  if (deletedIds.has(m.id)) { if (!m.del) messages.set(m.id, { ...m, del: 1 }); }
+  // Restauré : on enlève la marque (sauf les très anciens supprimés dont le contenu a été effacé)
+  else if (m.del && (m.m || m.img || m.gif || m.aud || m.poll)) { const { del, ...rest } = m; messages.set(m.id, rest); }
 }
 const textOf = (m) => { const ed = edits.get(m.id); return ed && ed.pk === m.pk ? ed.m : m.m; };
 const isEdited = (m) => edits.get(m.id)?.pk === m.pk;
