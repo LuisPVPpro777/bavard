@@ -182,15 +182,12 @@ for (const e of results.flat()) {
   }
 }
 
-// Messages supprimés (par leur auteur ou un admin) : on efface leur contenu de l'archive
+// Messages supprimés (par leur auteur ou un admin) : marqués, et masqués dans chat.txt
 for (const x of deletions.values()) {
   const m = messages.get(x.msg);
   if (!m || m.del || !(x.pk === m.pk || profiles[x.pk]?.a)) continue;
-  if (m.img && /^media\/[0-9a-f]{64}\.(webp|jpg|png|gif)$/.test(m.img)) { try { fs.unlinkSync('archive/' + m.img); } catch {} }
-  if (m.aud && /^media\/[0-9a-f]{64}\.(webm|ogg|m4a|mp3)$/.test(m.aud)) { try { fs.unlinkSync('archive/' + m.aud); } catch {} }
-  messages.set(m.id, { id: m.id, pk: m.pk, at: m.at, n: m.n, del: 1, ...(m.r ? { r: m.r } : {}) });
-  edits.delete(m.id);
-  for (const o of messages.values()) if (o.r === m.id) o.rq = '';
+  // Le message reste dans l'archive (les admins peuvent encore le voir), marqué comme supprimé
+  messages.set(m.id, { ...m, del: 1 });
 }
 const textOf = (m) => { const ed = edits.get(m.id); return ed && ed.pk === m.pk ? ed.m : m.m; };
 const isEdited = (m) => edits.get(m.id)?.pk === m.pk;
@@ -211,7 +208,7 @@ const oneLine = (s) => String(s).replace(/\s*\n\s*/g, ' ⏎ ');
 
 const txt = sortedMsgs.map((m) => {
   const parts = [];
-  if (m.del) parts.push('(message supprimé)');
+  if (m.del) return `${stamp(m.at)} : ${oneLine(m.n)} : (message supprimé)`;
   if (m.poll) {
     const n = m.poll.o.map(() => 0);
     for (const v of votes.values()) if (v.poll === m.id && v.o >= 0 && v.o < n.length) n[v.o]++;

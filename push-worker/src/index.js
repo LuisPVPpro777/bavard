@@ -289,6 +289,7 @@ export default {
         call: d.v ? { title: '📹 Appel vidéo', body: `${nick} t'appelle en vidéo… Ouvre Bavard pour répondre`, call: true }
           : { title: '📞 Appel vocal', body: `${nick} t'appelle… Ouvre Bavard pour répondre`, call: true },
         callend: { title: d.v ? '📵 Appel vidéo manqué' : '📵 Appel manqué', body: `Appel manqué de ${nick}` },
+        panic: { title: '🚨 Urgence', body: `${nick} a déclenché le bouton d'urgence` },
         party: { title: d.yt ? '📺 YouTube ensemble' : '🎬 Soirée film', body: `${nick} lance « ${String(d.title || (d.yt ? 'une vidéo' : 'un film')).slice(0, 80)} » — viens regarder !` },
       };
       if (isAction && (!ACTIONS[d.type] || (d.type === 'callend' && d.st !== 'missed'))) return json(req, { error: 'action' }, 400);
@@ -302,7 +303,7 @@ export default {
       const subs = await getSubs(env);
       // Bisou / cadeau : seulement la personne visée. Message : tout le monde sauf l'auteur.
       // Soirée film : tout le monde est prévenu
-      const targets = Object.entries(subs).filter(([, s]) => s.pk !== e.pubkey && (!isAction || d.type === 'party' || s.pk === d.to));
+      const targets = Object.entries(subs).filter(([, s]) => s.pk !== e.pubkey && (!isAction || d.type === 'party' || d.type === 'panic' || s.pk === d.to));
       const results = await Promise.all(targets.map(async ([endpoint, s]) => {
         try { return [endpoint, await sendPush({ endpoint, ...s }, payload, env)]; } catch { return [endpoint, 0]; }
       }));

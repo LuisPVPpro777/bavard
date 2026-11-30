@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Caveat:wght@400;700&family=Special+Elite&family=VT323&family=MedievalSharp&family=Playfair+Display:wght@400;700&family=Comic+Neue:wght@400;700&family=Orbitron:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Creepster&family=JetBrains+Mono:wght@400;700&family=Lobster&family=Bangers&family=Press+Start+2P&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Bebas+Neue&family=Rubik+Glitch&family=Cinzel:wght@400;700&family=Rye&family=Fredoka:wght@400;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
   <link rel="icon" id="favicon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -33,6 +33,7 @@
           <button type="button" class="head-btn icon" id="callBtn" data-label="Appel vocal" title="Appel vocal"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></button>
           <button type="button" class="head-btn icon" id="videoBtn" data-label="Appel vidéo" title="Appel vidéo"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="m16 10.5 6-3.5v10l-6-3.5"/></svg></button>
           <button type="button" class="head-btn icon" id="partyBtn" data-label="Regarder ensemble" title="Regarder ensemble (YouTube, film)"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2.5"/><path d="M7 3v18M17 3v18M2 8h5M2 12h5M2 16h5M17 8h5M17 12h5M17 16h5"/></svg></button>
+          <button type="button" class="head-btn icon" id="ghostBtn" data-label="Mode invisible" title="Mode invisible (admin)" hidden><svg viewBox="0 0 24 24"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 20c-7 0-10-8-10-8a18.5 18.5 0 0 1 4.1-5.9M9.9 4.2A9.6 9.6 0 0 1 12 4c7 0 10 8 10 8a18.4 18.4 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2M2 2l20 20"/></svg></button>
           <button type="button" class="head-btn icon" id="searchBtn" data-label="Rechercher" title="Rechercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button>
           <button type="button" class="head-btn icon" id="galleryBtn" data-label="Médias" title="Photos et GIF envoyés"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
           <button type="button" class="head-btn icon" id="settingsBtn" data-label="Mon profil" title="Mon profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -113,6 +114,7 @@
       <h2 id="joinTitle">Bienvenue sur Bavard</h2>
       <p>Ton profil reste enregistré sur cet appareil.</p>
       <input id="nickInput" maxlength="24" placeholder="Ton pseudo" required>
+      <small class="nick-merge" id="nickMerge" hidden></small>
       <div class="picker-label">Statut</div>
       <input id="statusInput" maxlength="40" placeholder="Ex. 🎮 En jeu (facultatif)">
       <div class="status-chips" id="statusChips"></div>
@@ -125,6 +127,7 @@
       <div class="picker-label">Police de tes messages</div>
       <div class="font-sample" id="fontSample"></div>
       <div class="font-opts" id="fontPicker"></div>
+      <label class="toggle-row"><input type="checkbox" id="panicToggle" checked><span><b>🚨 Bouton d’urgence</b><small>Le bouton rouge qui ouvre Spotify d’un coup et ferme le site</small></span></label>
       <button type="submit" class="primary" id="joinBtn">Rejoindre le chat</button>
     </form>
   </div>
@@ -298,6 +301,16 @@
     <div class="yth-body" id="ythGrid"></div>
   </div>
 
+  <!-- Mode invisible (admins) -->
+  <div class="ghost-veil" id="ghostVeil" hidden>
+    <div class="gv-card"><div class="gv-ic">🙈</div><b>Mode invisible</b><p>Tu apparais hors ligne pour tout le monde et rien n’est marqué comme vu.</p><button type="button" class="primary" id="ghostOff">Revenir</button></div>
+  </div>
+  <!-- Alerte d'urgence (chez les autres) -->
+  <div class="panic-alert" id="panicAlert" hidden>
+    <div class="card"><div class="card-emoji">🚨</div><h2 id="panicText"></h2><button type="button" class="primary" id="panicOk">Compris</button></div>
+  </div>
+  <button type="button" class="panic-btn" id="panicBtn" aria-label="Urgence" title="Urgence" hidden>!</button>
+
   <!-- Qui appeler ? -->
   <div class="modal" id="callPick" hidden>
     <div class="card">
@@ -365,6 +378,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=29"></script>
+  <script type="module" src="app.js?v=30"></script>
 </body>
 </html>

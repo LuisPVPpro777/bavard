@@ -14,6 +14,7 @@ const KIND_ACTION = 4272;     // action (bisou…)
 const KIND_DELETE = 4273;     // suppression d'un message
 const KIND_VOTE = 4274;       // vote à un sondage
 const KIND_SIGNAL = 24271;    // signalisation d'appel (éphémère, chiffrée)
+const KIND_RECEIPT = 34270;   // accusés « reçu / vu » (remplaçable, un par appareil)
 const MAX_LEN = 2000;         // longueur max d'un message
 const KIND_PROFILE = 34269;   // profil (remplaçable : nom, couleur, emoji, photo)
 const KIND_PRESENCE = 24269;  // présence / "écrit…" (éphémère)
@@ -78,6 +79,9 @@ const ICON = {
   pip: '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2.5"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  clock: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.2 1.4"/></svg>',
+  check1: '<svg viewBox="0 0 16 11"><path d="m1.5 5.8 3.2 3.2L11 2.2"/></svg>',
+  check2: '<svg viewBox="0 0 21 11"><path d="m1.5 5.8 3.2 3.2L11 2.2M8.6 8.2l.9.8 6.5-6.8"/></svg>',
   cc: '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10.5 10.2a2.4 2.4 0 1 0 0 3.6M17.5 10.2a2.4 2.4 0 1 0 0 3.6"/></svg>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 };
@@ -168,6 +172,10 @@ let unread = 0;
 let showLimit = PAGE;
 let mode = null;              // {type:'reply'|'edit', msg}
 let party = null;             // soirée film en cours (voir « soirée film »)
+let ghost = false;            // mode invisible (admins)
+const receipts = new Map();   // pk -> { dv: reçu jusqu'à, rd: lu jusqu'à, at }
+let myDv = 0, myRd = 0;
+let canonCache = null;        // comptes au même nom -> compte principal
 const parties = new Map();    // id -> { id, host, title, at, end }
 const PARTY_RE = /^[0-9a-f]{16}$/;
 const lastJoin = new Map();
@@ -187,6 +195,11 @@ function saveOrd() {
 
 // Qui est cette personne ? (profil le plus récent, sinon infos du message)
 function who(p, snap) {
+  const c = canon(p);
+  if (c === p) return whoRaw(p, snap);
+  return { ...whoRaw(c), pk: c, alias: p, a: whoRaw(p, snap).a };
+}
+function whoRaw(p, snap) {
   if (p === pk) return { pk: p, n: profile.nick || 'moi', c: profile.color, e: profile.emoji, img: profile.img, a: isAdmin, f: profile.font, fr: profile.frame, st: profile.status };
   const pr = profiles.get(p);
   const c = validColor(pr?.c) ? pr.c : validColor(snap?.c) ? snap.c : `hsl(${hue(p)} 65% 62%)`;
@@ -230,6 +243,7 @@ function textOf(m) {
 
 // ---------- ajout de données ----------
 function upsertProfile(p, d, at, withImg) {
+  canonCache = null;
   const prev = profiles.get(p);
   const next = prev ? { ...prev } : { n: 'anonyme', c: '', e: '', img: '', a: false, at: -1, imgAt: -1 };
   if (at >= next.at) {
@@ -254,6 +268,7 @@ function addMessage(o, status = '') {
     at: Math.min(o.at, now() + 60), status, seq: ++msgSeq,
   });
   const nm = messages.get(o.id);
+  canonCache = null;
   let ord = ordMap.get(o.id);
   if (typeof ord !== 'number') {
     ord = nm.at;
@@ -329,7 +344,9 @@ function ytWatchHtml(text) {
 }
 function msgHtml(m, first, reacts) {
   const u = who(m.pk, m);
-  const gone = isDeleted(m);
+  const deleted = isDeleted(m);
+  const gone = deleted && !isAdmin;          // les admins voient quand même le contenu
+  const tk = !deleted && isMe(m.pk) ? ticksHtml(m) : '';
   const text = gone ? '' : textOf(m);
   const edited = text !== m.m || (edits.get(m.id)?.pk === m.pk);
   let ref = '';
@@ -337,11 +354,11 @@ function msgHtml(m, first, reacts) {
     const q = messages.get(m.r);
     const qu = q ? who(q.pk, q) : null;
     ref = `<button class="ref" data-jump="${m.r}"><span class="ref-curve"></span>${qu ? avatarHtml(qu, 'xs') : ''}
-      <b style="color:${qu ? nameColor(qu.c) : 'inherit'}">${esc(qu ? '@' + qu.n : '↩')}</b><span${q && isDeleted(q) ? ' class="gone"' : ''}>${esc(truncate(q ? (isDeleted(q) ? 'Message supprimé' : preview(q)) : m.rq || 'message', 110))}</span></button>`;
+      <b style="color:${qu ? nameColor(qu.c) : 'inherit'}">${esc(qu ? '@' + qu.n : '↩')}</b><span${q && isDeleted(q) && !isAdmin ? ' class="gone"' : ''}>${esc(truncate(q ? (isDeleted(q) && !isAdmin ? 'Message supprimé' : preview(q)) : m.rq || 'message', 110))}</span></button>`;
   }
   let chips = '';
   const rs = reacts.get(m.id);
-  if (rs && rs.size && !gone) {
+  if (rs && rs.size && !deleted) {
     chips = '<div class="reacts">' + [...rs.entries()].map(([x, pks]) => {
       const names = pks.map((p) => (p === pk ? 'toi' : who(p).n)).join(', ');
       return `<button class="chip${pks.includes(pk) ? ' mine' : ''}" data-react="${esc(x)}" title="${esc(names)}">${esc(x)}<b>${pks.length}</b></button>`;
@@ -355,17 +372,18 @@ function msgHtml(m, first, reacts) {
   const media = msrc ? `<img class="media${m.gif && !m.img ? ' gif' : ''} ${m.status}" src="${esc(msrc)}" alt="${m.gif ? 'GIF' : 'Image'}" loading="lazy" data-full>` : '';
   const body = gone ? `<div class="text deleted">${ICON.ban}Ce message a été supprimé</div>`
     : m.poll ? pollHtml(m)
-    : text || edited ? `<div class="text${big}${font} ${m.status}"${fk ? ` data-fx="${esc(fk)}" title="Rejouer l’effet"` : ''}>${fk ? `<span class="fx-e">${esc(text.trim())}</span>` : linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}</div>` : '';
-  return `<div class="msg ${first ? 'first' : 'cont'}${menuMsg?.id === m.id ? ' held' : ''}${gone ? ' gone' : ''}" data-id="${m.id}">${ref}
+    : text || edited ? `<div class="text${big}${font} ${m.status}"${fk ? ` data-fx="${esc(fk)}" title="Rejouer l’effet"` : ''}>${fk ? `<span class="fx-e">${esc(text.trim())}</span>` : linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}${tk}</div>` : '';
+  const tkRow = tk && !(body && !m.poll && !gone && (text || edited)) ? `<div class="ticks-row">${tk}</div>` : '';
+  return `<div class="msg ${first ? 'first' : 'cont'}${menuMsg?.id === m.id ? ' held' : ''}${gone ? ' gone' : ''}${deleted && isAdmin ? ' del-admin' : ''}" data-id="${m.id}">${ref}
     <div class="row">
       <div class="gutter">${first ? avatarHtml(u) : `<time class="ht">${hm(m.at)}</time>`}</div>
       <div class="content">
         ${first ? `<div class="head"><b class="name" data-pk="${m.pk}" style="color:${nameColor(u.c)}">${esc(u.n)}</b>${crown(u)}<time title="${dayFmt.format(m.at * 1000)}">${hm(m.at)}</time></div>` : ''}
-        ${body}${media}${!gone && text ? ytWatchHtml(text) : ''}${m.aud && !gone ? voiceHtml(m) : ''}${m.status === 'failed' ? `<div class="retry-row">Pas envoyé · <button type="button" data-act="retry">↻ Réessayer</button> · <button type="button" data-act="discard">Effacer</button></div>` : ''}
+        ${deleted && isAdmin ? `<div class="del-tag">${ICON.trash}Supprimé · visible seulement par les admins</div>` : ''}${body}${media}${!gone && text ? ytWatchHtml(text) : ''}${m.aud && !gone ? voiceHtml(m) : ''}${tkRow}${m.status === 'failed' ? `<div class="retry-row">Pas envoyé · <button type="button" data-act="retry">↻ Réessayer</button> · <button type="button" data-act="discard">Effacer</button></div>` : ''}
         ${chips}
       </div>
     </div>
-    ${gone ? '' : `<div class="actions">
+    ${deleted ? '' : `<div class="actions">
       ${QUICK.map((x) => `<button class="quick" data-quick="${x}" title="Réagir ${x}">${x}</button>`).join('')}
       <button data-act="react" title="Ajouter une réaction">${ICON.react}</button>
       <button data-act="reply" title="Répondre">${ICON.reply}</button>
@@ -429,13 +447,14 @@ function render(keepFromBottom = null) {
       continue;
     }
     const m = it.m;
-    if (!newLineDone && readMark && m.at > readMark && m.pk !== pk && !isDeleted(m)) { newLineDone = true; html += '<div class="new-line" id="newLine"><span>Nouveaux messages</span></div>'; prev = null; }
-    const first = !prev || prev.pk !== m.pk || m.r || m.at - prev.at > 420;
+    if (!newLineDone && readMark && m.at > readMark && !isMe(m.pk) && !isDeleted(m)) { newLineDone = true; html += '<div class="new-line" id="newLine"><span>Nouveaux messages</span></div>'; prev = null; }
+    const first = !prev || canon(prev.pk) !== canon(m.pk) || m.r || Math.abs(m.at - prev.at) > 420;
     html += msgHtml(m, first, reacts);
     prev = m;
   }
   const prevTop = list.scrollTop;
   list.innerHTML = html;
+  setTimeout(bumpReceipts, 0);
   if (keepFromBottom !== null) list.scrollTop = list.scrollHeight - keepFromBottom;
   else if (stick) { list.scrollTop = list.scrollHeight; newBelow = 0; updateJump(); }
   else { list.scrollTop = prevTop; }
@@ -445,20 +464,20 @@ function render(keepFromBottom = null) {
 function renderMembers() {
   const t = now();
   for (const [k, u] of online) if (t - u.last > ONLINE_TTL) online.delete(k);
-  if (profile.nick) online.set(pk, { ...(online.get(pk) || {}), last: t });
-  const all = new Set([...profiles.keys(), ...online.keys()]);
-  if (profile.nick) all.add(pk);
-  const rows = [...all].map((p) => ({ p, u: who(p), on: online.has(p) }))
+  if (profile.nick && !ghost) online.set(pk, { ...(online.get(pk) || {}), last: t });
+  const groups = new Map();
+  for (const p of new Set([...profiles.keys(), ...online.keys(), ...(profile.nick ? [pk] : [])])) { const c = canon(p); groups.set(c, !!groups.get(c) || online.has(p)); }
+  const rows = [...groups].map(([p, on]) => ({ p, u: who(p), on }))
     .filter((r) => r.u.n && r.u.n !== 'anonyme' || r.on)
-    .sort((a, b) => (b.on - a.on) || (a.p === pk ? -1 : b.p === pk ? 1 : a.u.n.localeCompare(b.u.n)));
+    .sort((a, b) => (b.on - a.on) || (isMe(a.p) ? -1 : isMe(b.p) ? 1 : a.u.n.localeCompare(b.u.n)));
   const nOn = rows.filter((r) => r.on).length;
   $('onlineCount').textContent = nOn;
   $('memberCount').textContent = rows.length;
-  const li = (r) => `<li class="${r.on ? '' : 'off'}" data-pk="${r.p}">${avatarHtml(r.u, 'sm')}<span class="m-name" style="color:${nameColor(r.u.c)}">${esc(r.u.n)} ${crown(r.u)}${r.p === pk ? ' <span class="you">(toi)</span>' : ''}${r.u.st ? `<small class="m-status">${esc(r.u.st)}</small>` : ''}</span><i class="st"></i></li>`;
+  const li = (r) => `<li class="${r.on ? '' : 'off'}" data-pk="${r.p}">${avatarHtml(r.u, 'sm')}<span class="m-name" style="color:${nameColor(r.u.c)}">${esc(r.u.n)} ${crown(r.u)}${isMe(r.p) ? ' <span class="you">(toi)</span>' : ''}${r.u.st ? `<small class="m-status">${esc(r.u.st)}</small>` : ''}</span><i class="st"></i></li>`;
   const on = rows.filter((r) => r.on), off = rows.filter((r) => !r.on);
   $('memberList').innerHTML = `<li class="sep">En ligne — ${on.length}</li>${on.map(li).join('')}`
     + (off.length ? `<li class="sep">Hors ligne — ${off.length}</li>${off.slice(0, 50).map(li).join('')}` : '');
-  const typers = [...online.entries()].filter(([k, u]) => k !== pk && u.typingUntil > Date.now()).map(([k]) => who(k).n);
+  const typers = [...new Set([...online.entries()].filter(([k, u]) => !isMe(k) && u.typingUntil > Date.now()).map(([k]) => who(k).n))];
   const tTxt = typers.length === 0 ? '' : typers.length === 1 ? `${typers[0]} est en train d'écrire`
     : typers.length < 4 ? `${typers.join(', ')} écrivent` : 'Plusieurs personnes écrivent';
   if ($('typing').dataset.t !== tTxt) {
@@ -466,6 +485,7 @@ function renderMembers() {
     $('typing').innerHTML = tTxt ? `<span class="dots"><i></i><i></i><i></i></span>${esc(tTxt)}` : '';
   }
   updatePartyBanner();
+  bumpReceipts();
 }
 function updateStatus() {
   let up = 0;
@@ -507,8 +527,8 @@ function onEvent(e) {
       const isNew = addMessage({ id: e.id, pk: e.pubkey, at: e.created_at, ...d });
       const u = online.get(e.pubkey);
       if (u) u.typingUntil = 0;
-      if (isNew && loaded && e.pubkey !== pk && document.hidden) { unread++; updateTitle(); }
-      if (isNew && loaded && e.pubkey !== pk && now() - e.created_at < 60) { playSound(); if (!nearBottom()) { newBelow++; updateJump(); } }
+      if (isNew && loaded && !isMe(e.pubkey) && document.hidden) { unread++; updateTitle(); }
+      if (isNew && loaded && !isMe(e.pubkey) && now() - e.created_at < 60) { playSound(); if (!nearBottom()) { newBelow++; updateJump(); } }
       if (isNew && loaded && e.pubkey !== pk && !document.hidden && now() - e.created_at < 30 && !d.img && !d.gif) { const k = fxKey(d.m); if (k) fxFor(e.id, k); }
       break;
     }
@@ -518,8 +538,10 @@ function onEvent(e) {
     case KIND_VOTE: addVote({ poll: tagValue(e, 'e'), pk: e.pubkey, o: d.o, at: e.created_at }); break;
     case KIND_ACTION: onAction(e, d); break;
     case KIND_PROFILE: if (e.pubkey !== pk) upsertProfile(e.pubkey, d, e.created_at, true); break;
+    case KIND_RECEIPT: onReceipt(e, d); break;
     case KIND_PRESENCE: {
       if (now() - e.created_at > ONLINE_TTL) return;
+      if (d.off) { if (!(online.get(e.pubkey)?.last > e.created_at)) online.delete(e.pubkey); renderMembers(); return; }
       const wasOnline = online.has(e.pubkey);
       online.set(e.pubkey, { last: Math.max(online.get(e.pubkey)?.last || 0, e.created_at), typingUntil: d.typing ? Date.now() + 5000 : 0, pt: typeof d.pt === 'string' && PARTY_RE.test(d.pt) ? d.pt : '' });
       if (e.pubkey !== pk) {
@@ -549,6 +571,7 @@ const me = () => {
 };
 
 function sendPresence(typing = false) {
+  if (ghost) return;
   if (profile.nick) publish(sign(KIND_PRESENCE, { ...me(), typing, ...(party?.role === 'host' ? { pt: party.id } : {}) })).catch(() => {});
 }
 function sendProfile() {
@@ -606,8 +629,7 @@ function sendDelete(m) {
   addDelete(m.id, pk);
   if (mode?.msg?.id === m.id) setMode(null);
   publish(evt).catch(() => toast('Suppression non envoyée'));
-  // Demande standard aux relais d'effacer l'original (seulement pour ses propres messages)
-  if (m.pk === pk) publish(finalizeEvent({ kind: 5, created_at: now(), tags: [['e', m.id], ['k', String(KIND_MSG)]], content: '' }, sk)).catch(() => {});
+  // L'original reste sur les relais : il est masqué pour tout le monde, sauf les admins
 }
 function toggleReaction(msgId, x) {
   const cur = reactions.get(`${msgId}|${pk}|${x}`);
@@ -637,6 +659,7 @@ function connect() {
     { kinds: [KIND_PROFILE], '#t': [ROOM] },
     { kinds: [KIND_PRESENCE], '#t': [ROOM], since: now() - ONLINE_TTL },
     { kinds: [KIND_SIGNAL], '#p': [pk], since: now() - 10 },
+    { kinds: [KIND_RECEIPT], '#t': [ROOM] },
   ], {
     onevent: onEvent,
     oneose() { loaded = true; queueRender(); updateStatus(); setTimeout(scrollToNewLine, 400); },
@@ -1093,10 +1116,9 @@ async function exportZip() {
       if (m.status === 'failed') continue;
       const parts = [];
       const gone = isDeleted(m);
-      const text = gone ? '' : textOf(m);
-      if (gone) parts.push('(message supprimé)');
+      const text = textOf(m);
       if (text) parts.push(oneLine(text) + (edits.get(m.id)?.pk === m.pk ? ' (modifié)' : ''));
-      if ((m.img || m.gif || m.aud) && !gone) {
+      if (m.img || m.gif || m.aud) {
         const base = stamp(m.at).replace(' ', '_');
         let name = base, i = 2;
         while (used.has(name)) name = `${base}_${i++}`;
@@ -1109,10 +1131,11 @@ async function exportZip() {
         } catch { missing++; }
         parts.push(`${m.aud ? `Vocal(${name}, ${fmtDur(m.dur)})` : `Media(${name})`}`);
       }
+      if (gone) parts.push('(deleted)');
       let line = `${stamp(m.at)} : ${oneLine(m.n)} : ${parts.join(' ')}`;
       if (m.r) {
         const q = messages.get(m.r);
-        line += ` : (Replies to : "${oneLine(q ? (isDeleted(q) ? 'message supprimé' : textOf(q) || 'Media') : m.rq)}")`;
+        line += ` : (Replies to : "${oneLine(q ? (textOf(q) || 'Media') + (isDeleted(q) ? ' (deleted)' : '') : m.rq)}")`;
       }
       lines.push(line);
     }
@@ -1304,18 +1327,18 @@ const COMMANDS = [
   { name: 'sondage', args: 'question', optional: true, desc: 'Crée un sondage 📊', run: (q) => openPoll(q) },
 ];
 function knownMembers() {
-  const seen = new Set([pk]);
-  const out = [];
+  // Une entrée par personne ; on appelle l'appareil en ligne s'il y en a un
+  const by = new Map();
   const add = (p) => {
-    if (seen.has(p)) return;
-    seen.add(p);
-    const u = who(p);
-    if (u.n && u.n !== 'anonyme') out.push({ pk: p, u, on: online.has(p) });
+    if (isMe(p)) return;
+    const c = canon(p), cur = by.get(c), on = online.has(p);
+    if (!cur) { const u = who(p); if (u.n && u.n !== 'anonyme') by.set(c, { pk: p, u, on }); }
+    else if (on && (!cur.on || online.get(p).last > (online.get(cur.pk)?.last || 0))) { cur.pk = p; cur.on = true; }
   };
   [...online.keys()].forEach(add);
   [...profiles.keys()].forEach(add);
   sortedMessages().reverse().forEach((m) => add(m.pk));
-  return out.sort((a, b) => (b.on - a.on) || a.u.n.localeCompare(b.u.n));
+  return [...by.values()].sort((a, b) => (b.on - a.on) || a.u.n.localeCompare(b.u.n));
 }
 function findMember(arg) {
   const q = arg.trim().replace(/^@/, '').toLowerCase();
@@ -1421,6 +1444,7 @@ function sendAction(type, target) {
 }
 function onAction(e, d) {
   if (d.type === 'party' || d.type === 'partyend') { onPartyAction(e, d); return; }
+  if (d.type === 'panic') { onPanic(e, d); return; }
   if (!/^[0-9a-f]{64}$/.test(d.to || '')) return;
   if ((d.type === 'call' || d.type === 'callend') && !/^[0-9a-f]{16}$/.test(d.call || '')) return;
   if (d.type === 'call') {
@@ -1792,6 +1816,7 @@ $('joinForm').addEventListener('submit', (e) => {
     font: validFont(draft.font), frame: validFrame(draft.frame), status: cleanStatus($('statusInput').value) };
   const changed = JSON.stringify(profile) !== JSON.stringify(next);
   profile = next;
+  canonCache = null;
   store.set('bavard.profile', JSON.stringify(profile));
   $('joinModal').hidden = true;
   queueRender(); renderMembers();
@@ -2350,6 +2375,7 @@ async function startCall(peer, video = false) {
 }
 function incomingCall(from, id, at, video = false) {
   if (callLogs.has(id) || from === pk) return;
+  if (ghost) return;   // invisible : on ne sonne pas
   if (call || party) { if (call?.id !== id) signal(from, { t: 'busy', call: id }); return; }
   call = { id, peer: from, role: 'callee', video, facing: 'user', state: 'incoming', timers: [] };
   iceServers();
@@ -4461,6 +4487,145 @@ $('galleryModal').addEventListener('click', (e) => {
   if (g) { $('lightboxImg').src = g.dataset.src; $('lightboxImg').classList.remove('pp'); $('lightbox').hidden = false; }
 });
 
+// ---------- même nom = même personne (plusieurs appareils) ----------
+// Le compte le plus ancien garde son profil ; celui qui prend ce nom devient un « deuxième appareil ».
+function canonMap() {
+  if (canonCache) return canonCache;
+  const first = new Map();
+  for (const m of messages.values()) if (!(first.get(m.pk) <= m.at)) first.set(m.pk, m.at);
+  const byName = new Map();
+  const nameOf = (p) => (p === pk ? profile.nick : profiles.get(p)?.n) || '';
+  for (const p of new Set([...profiles.keys(), pk])) {
+    const n = nameOf(p);
+    if (!n || n === 'anonyme') continue;
+    if (!byName.has(n)) byName.set(n, []);
+    byName.get(n).push(p);
+  }
+  const map = new Map();
+  for (const ps of byName.values()) {
+    if (ps.length < 2) continue;
+    ps.sort((a, b) => ((first.get(a) ?? Infinity) - (first.get(b) ?? Infinity)) || (a < b ? -1 : 1));
+    for (const p of ps.slice(1)) map.set(p, ps[0]);
+  }
+  canonCache = map;
+  return map;
+}
+const canon = (p) => canonMap().get(p) || p;
+const isMe = (p) => p === pk || canon(p) === canon(pk);
+
+// ---------- coches : 🕒 en cours, ✓ envoyé, ✓✓ reçu, ✓✓ bleu vu ----------
+// Chaque appareil publie « reçu jusqu'à » et « lu jusqu'à » (un seul petit évènement, remplacé à chaque fois).
+function onReceipt(e, d) {
+  const rd = Math.max(0, +d.rd || 0), dv = Math.max(rd, +d.dv || 0);
+  const prev = receipts.get(e.pubkey);
+  if (prev && prev.at > e.created_at) return;
+  receipts.set(e.pubkey, { dv, rd, at: e.created_at });
+  if (e.pubkey === pk) { myDv = Math.max(myDv, dv); myRd = Math.max(myRd, rd); }
+  queueRender();
+}
+let rcptT = 0, rcptSent = '';
+function bumpReceipts() {
+  if (ghost || !chatOn || !profile.nick || !loaded) return;
+  let dv = 0;
+  for (const m of messages.values()) if (m.at > dv && !isMe(m.pk)) dv = m.at;
+  // « Vu » seulement si le chat est vraiment sous les yeux (bas de la conversation, rien par-dessus)
+  const seeing = !document.hidden && nearBottom() && $('ytHome').hidden && (!party || party.min) && $('joinModal').hidden && (!call || call.min);
+  if (dv > myDv) myDv = dv;
+  if (seeing && dv > myRd) myRd = dv;
+  if (`${myDv}|${myRd}` === rcptSent || !myDv) return;
+  clearTimeout(rcptT);
+  rcptT = setTimeout(() => {
+    if (ghost) return;
+    rcptSent = `${myDv}|${myRd}`;
+    publish(sign(KIND_RECEIPT, { dv: myDv, rd: myRd }, [['d', ROOM]])).catch(() => { rcptSent = ''; });
+  }, 800);
+}
+function ticksHtml(m) {
+  if (m.status === 'failed') return '';
+  if (m.status === 'pending') return `<span class="ticks wait" title="Envoi en cours…">${ICON.clock}</span>`;
+  let got = false;
+  const seen = new Set();
+  for (const [p, r] of receipts) {
+    if (isMe(p)) continue;
+    if (r.dv >= m.at) got = true;
+    if (r.rd >= m.at) seen.add(who(p).n);
+  }
+  const t = seen.size ? `Vu par ${[...seen].join(', ')}` : got ? 'Reçu' : 'Envoyé';
+  return `<span class="ticks${seen.size ? ' read' : ''}" title="${esc(t)}">${seen.size || got ? ICON.check2 : ICON.check1}</span>`;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) bumpReceipts(); });
+
+// ---------- mode invisible (admins) : écran flouté, hors ligne pour tout le monde, rien n'est marqué « vu » ----------
+function setGhost(on) {
+  if (on && !isAdmin) return;
+  ghost = on;
+  $('ghostVeil').hidden = !on;
+  $('ghostBtn').classList.toggle('on', on);
+  if (on) {
+    clearTimeout(rcptT);
+    if (profile.nick) publish(sign(KIND_PRESENCE, { ...me(), off: 1 })).catch(() => {});
+    online.delete(pk);
+  } else {
+    sendPresence();
+    bumpReceipts();
+  }
+  renderMembers();
+}
+$('ghostBtn').addEventListener('click', () => setGhost(!ghost));
+$('ghostOff').addEventListener('click', () => setGhost(false));
+
+// ---------- bouton d'urgence : Spotify (Loïc Nottet) tout de suite, le site se ferme ----------
+const LOIC = ['22juTts8TAnJYwGnlxB87e', '63qapUS8yLKz0tb0eOgOTF', '3O2MsMZHCgSbRGEca5ML1N', '4wDHw0ZvVqz5mbiMbbFFPZ', '5dakIpMDoxTN1kNHgmsrVL',
+  '2j7g2ug1llC7e5F1Qzxw57', '3NcLlnZlosU6q9UXg442gA', '31pVIAzSraGD26uL4bhj3H', '0XmKSSMLnfihN83oQIPAvz', '2djprrGfjmdyrDPgNR2zXB',
+  '2Qxcbc5Qxz5WoZwSSqA6Gg', '5UBiFqLlciZmimtkrETTqW', '5gFnBeu7bpgemyY7HlNCwi', '16cbIfmQ2cTXssqZWiEu5z', '0M0jgER3Cuij7JXMkQVAyY'];
+let panicked = false;
+function panic(e) {
+  e?.preventDefault?.();
+  if (panicked) return;
+  panicked = true;
+  const url = `https://open.spotify.com/track/${LOIC[Math.floor(Math.random() * LOIC.length)]}`;
+  // Plus rien à l'écran, tout de suite
+  try { document.body.innerHTML = ''; document.body.style.background = '#000'; } catch {}
+  try {
+    if (chatOn && profile.nick) {
+      const evt = sign(KIND_ACTION, { type: 'panic', n: profile.nick });
+      publish(evt).catch(() => {});
+      notifyOthers(evt);
+    }
+  } catch {}
+  // « replace » : le chat disparaît de l'historique, le bouton Retour ne le ramène pas
+  location.replace(url);
+}
+// Si le navigateur nous ramène quand même ici (application installée…) : on repart du mot de passe
+window.addEventListener('pageshow', (e) => { if (panicked && e.persisted) location.reload(); });
+document.addEventListener('visibilitychange', () => { if (panicked && !document.hidden) location.reload(); });
+$('panicBtn').addEventListener('pointerdown', panic);
+$('panicBtn').addEventListener('click', panic);
+const panicOn = () => store.get('bavard.panic') !== '0';
+function updatePanicBtn() { $('panicBtn').hidden = !chatOn || !panicOn(); $('panicToggle').checked = panicOn(); }
+$('panicToggle').addEventListener('change', () => { store.set('bavard.panic', $('panicToggle').checked ? '1' : '0'); updatePanicBtn(); });
+// Chez les autres : « X a déclenché le bouton d'urgence » + Compris
+const panicSeen = new Set((() => { try { return JSON.parse(store.get('bavard.panicSeen') || '[]'); } catch { return []; } })());
+function onPanic(e, d) {
+  if (isMe(e.pubkey) || now() - e.created_at > 600 || panicSeen.has(e.id)) return;
+  $('panicText').textContent = `${who(e.pubkey, { n: cleanNick(d.n) }).n} a déclenché le bouton d’urgence`;
+  $('panicAlert').dataset.id = e.id;
+  $('panicAlert').hidden = false;
+  vibrate([200, 100, 200]);
+}
+$('panicOk').addEventListener('click', () => {
+  const id = $('panicAlert').dataset.id;
+  if (id) { panicSeen.add(id); store.set('bavard.panicSeen', JSON.stringify([...panicSeen].slice(-50))); }
+  $('panicAlert').hidden = true;
+});
+// Pseudo déjà pris : on prévient que les deux comptes vont fusionner
+$('nickInput').addEventListener('input', () => {
+  const n = cleanNick($('nickInput').value);
+  const other = n && [...profiles.entries()].find(([p, pr]) => p !== pk && pr.n === n);
+  $('nickMerge').hidden = !other;
+  if (other) $('nickMerge').textContent = `« ${n} » existe déjà : ton compte sera fusionné avec celui-ci (comme un 2e appareil de la même personne).`;
+});
+
 // ---------- mot de passe (redemandé à chaque ouverture / rechargement) ----------
 async function sha256(s) { return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))); }
 // Faux site de révisions, affiché à la place du chat (même adresse, même style) : rien du chat n'est chargé
@@ -4477,6 +4642,8 @@ function startChat(h) {
   $('adminBadge').hidden = !isAdmin;
   $('exportBtn').hidden = !isAdmin;
   $('partyBtn').hidden = false;
+  $('ghostBtn').hidden = !isAdmin;
+  updatePanicBtn();
   connect();
   initPush();
   if (profile.nick) { sendPresence(); sendProfile(); } else openProfile();
