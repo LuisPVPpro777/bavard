@@ -342,6 +342,24 @@ function queueRender() {
   requestAnimationFrame(() => { renderQueued = false; render(); });
 }
 const nearBottom = () => list.scrollHeight - list.scrollTop - list.clientHeight < 140;
+// Met la liste à jour morceau par morceau : rien n'est recréé si son contenu n'a pas changé
+const tplEl = document.createElement('template');
+function patchList(parts) {
+  const old = new Map();
+  for (const el of list.children) if (el.dataset.k) old.set(el.dataset.k, el);
+  const nodes = parts.map(([k, h]) => {
+    const ex = old.get(k);
+    if (ex && ex._h === h) return ex;
+    tplEl.innerHTML = h;
+    const el = tplEl.content.firstElementChild;
+    el.dataset.k = k;
+    el._h = h;
+    return el;
+  });
+  for (let i = 0; i < nodes.length; i++) { const cur = list.children[i]; if (cur !== nodes[i]) list.insertBefore(nodes[i], cur || null); }
+  while (list.children.length > nodes.length) list.lastElementChild.remove();
+}
+let pinned = true;             // collé au dernier message tant qu'on ne remonte pas soi-même
 const sortedMessages = () => [...messages.values()].sort((a, b) => a.ord - b.ord || a.seq - b.seq);
 
 function ytWatchHtml(text) {
@@ -401,7 +419,7 @@ function msgHtml(m, first, reacts) {
 }
 
 function render(keepFromBottom = null) {
-  const stick = keepFromBottom === null && nearBottom();
+  const stick = keepFromBottom === null && (pinned || nearBottom());
   const items = [
     ...sortedMessages().map((m, i) => ({ t: 'm', at: m.at, k: m.ord, id: m.id, m, i })),
     ...systems.map((s) => ({ t: 's', at: s.at, id: s.id, s, i: -1 })),
@@ -412,7 +430,10 @@ function render(keepFromBottom = null) {
   }
   const hidden = Math.max(0, items.length - showLimit);
   const reacts = reactionsByMsg();
-  let html = hidden ? `<button class="older" data-act="older">Afficher ${Math.min(hidden, PAGE)} messages plus anciens</button>` : '';
+  // Chaque morceau a une clé : un message déjà affiché et inchangé garde son élément (et ses images déjà décodées)
+  const parts = [];
+  const add = (k, h) => { if (h) parts.push([k, h]); };
+  if (hidden) add('older', `<button class="older" data-act="older">Afficher ${Math.min(hidden, PAGE)} messages plus anciens</button>`);
   let lastDay = '';
   let prev = null;
   let newLineDone = false;
@@ -421,46 +442,46 @@ function render(keepFromBottom = null) {
     if (d !== lastDay) {
       lastDay = d;
       prev = null;
-      html += `<div class="day">${d === new Date().toDateString() ? "Aujourd'hui" : dayFmt.format(it.at * 1000)}</div>`;
+      add('day:' + d, `<div class="day">${d === new Date().toDateString() ? "Aujourd'hui" : dayFmt.format(it.at * 1000)}</div>`);
     }
     if (it.t === 's' && it.s.kind === 'gift') {
       const a = who(it.s.pk, { n: it.s.n }), b = who(it.s.to, { n: it.s.toN });
       const mine = it.s.pk === pk || it.s.to === pk;
       const unopened = it.s.to === pk && !openedGifts.has(it.s.id.slice(3));
-      html += `<div class="sys gift"><span>${esc(it.s.gift?.emoji || '🎁')} <b style="color:${nameColor(a.c)}">${esc(a.n)}</b> a envoyé un cadeau à <b style="color:${nameColor(b.c)}">${esc(b.n)}</b>${mine ? `<button type="button" class="sys-btn" data-gift="${it.s.id.slice(3)}">${unopened ? 'Ouvrir' : 'Voir'}</button>` : ''}</span><time>${hm(it.at)}</time></div>`;
+      add('s:' + it.s.id, `<div class="sys gift"><span>${esc(it.s.gift?.emoji || '🎁')} <b style="color:${nameColor(a.c)}">${esc(a.n)}</b> a envoyé un cadeau à <b style="color:${nameColor(b.c)}">${esc(b.n)}</b>${mine ? `<button type="button" class="sys-btn" data-gift="${it.s.id.slice(3)}">${unopened ? 'Ouvrir' : 'Voir'}</button>` : ''}</span><time>${hm(it.at)}</time></div>`);
       prev = null;
       continue;
     }
     if (it.t === 's' && it.s.kind === 'call') {
-      html += callLogHtml(it);
+      add('s:' + it.s.id, callLogHtml(it));
       prev = null;
       continue;
     }
     if (it.t === 's' && it.s.kind === 'party') {
-      html += partyLogHtml(it);
+      add('s:' + it.s.id, partyLogHtml(it));
       prev = null;
       continue;
     }
     if (it.t === 's' && it.s.kind === 'kiss') {
       const a = who(it.s.pk, { n: it.s.n }), b = who(it.s.to, { n: it.s.toN });
-      html += `<div class="sys kiss"><span>💋 <b style="color:${nameColor(a.c)}">${esc(a.n)}</b> a envoyé un bisou à <b style="color:${nameColor(b.c)}">${esc(b.n)}</b></span><time>${hm(it.at)}</time></div>`;
+      add('s:' + it.s.id, `<div class="sys kiss"><span>💋 <b style="color:${nameColor(a.c)}">${esc(a.n)}</b> a envoyé un bisou à <b style="color:${nameColor(b.c)}">${esc(b.n)}</b></span><time>${hm(it.at)}</time></div>`);
       prev = null;
       continue;
     }
     if (it.t === 's') {
       const u = who(it.s.pk);
-      html += `<div class="sys"><span>${ICON.join}<b style="color:${nameColor(u.c)}">${esc(u.n)}</b> a rejoint le salon.</span><time>${hm(it.at)}</time></div>`;
+      add('s:' + it.s.id, `<div class="sys"><span>${ICON.join}<b style="color:${nameColor(u.c)}">${esc(u.n)}</b> a rejoint le salon.</span><time>${hm(it.at)}</time></div>`);
       prev = null;
       continue;
     }
     const m = it.m;
-    if (!newLineDone && readMark && m.at > readMark && !isMe(m.pk) && !isDeleted(m)) { newLineDone = true; html += '<div class="new-line" id="newLine"><span>Nouveaux messages</span></div>'; prev = null; }
+    if (!newLineDone && readMark && m.at > readMark && !isMe(m.pk) && !isDeleted(m)) { newLineDone = true; add('newline', '<div class="new-line" id="newLine"><span>Nouveaux messages</span></div>'); prev = null; }
     const first = !prev || canon(prev.pk) !== canon(m.pk) || m.r || Math.abs(m.at - prev.at) > 420;
-    html += msgHtml(m, first, reacts);
+    add('m:' + m.id, msgHtml(m, first, reacts));
     prev = m;
   }
   const prevTop = list.scrollTop;
-  list.innerHTML = html;
+  patchList(parts);
   setTimeout(bumpReceipts, 0);
   if (keepFromBottom !== null) list.scrollTop = list.scrollHeight - keepFromBottom;
   else if (stick) { list.scrollTop = list.scrollHeight; newBelow = 0; updateJump(); }
@@ -468,6 +489,7 @@ function render(keepFromBottom = null) {
 }
 
 // ---------- membres, en-tête ----------
+let memberHtml = '';
 function renderMembers() {
   const t = now();
   for (const [k, u] of online) if (t - u.last > ONLINE_TTL) online.delete(k);
@@ -482,8 +504,9 @@ function renderMembers() {
   $('memberCount').textContent = rows.length;
   const li = (r) => `<li class="${r.on ? '' : 'off'}" data-pk="${r.p}">${avatarHtml(r.u, 'sm')}<span class="m-name" style="color:${nameColor(r.u.c)}">${esc(r.u.n)} ${crown(r.u)}${isMe(r.p) ? ' <span class="you">(toi)</span>' : ''}${r.u.st ? `<small class="m-status">${esc(r.u.st)}</small>` : ''}</span><i class="st"></i></li>`;
   const on = rows.filter((r) => r.on), off = rows.filter((r) => !r.on);
-  $('memberList').innerHTML = `<li class="sep">En ligne — ${on.length}</li>${on.map(li).join('')}`
+  const mh = `<li class="sep">En ligne — ${on.length}</li>${on.map(li).join('')}`
     + (off.length ? `<li class="sep">Hors ligne — ${off.length}</li>${off.slice(0, 50).map(li).join('')}` : '');
+  if (mh !== memberHtml) { memberHtml = mh; $('memberList').innerHTML = mh; }
   const typers = [...new Set([...online.entries()].filter(([k, u]) => !isMe(k) && u.typingUntil > Date.now()).map(([k]) => who(k).n))];
   const tTxt = typers.length === 0 ? '' : typers.length === 1 ? `${typers[0]} est en train d'écrire`
     : typers.length < 4 ? `${typers.join(', ')} écrivent` : 'Plusieurs personnes écrivent';
@@ -672,19 +695,24 @@ async function loadArchive() {
   for (const [p, d] of Object.entries(parseJson(profs) || {})) if (p !== pk) upsertProfile(p, d, d.at || 0, true);
 }
 
-function connect() {
+function connect(cacheTop = 0, known = new Set()) {
+  // Déjà en mémoire sur l'appareil : on ne redemande que ce qui est arrivé depuis (avec 10 min de marge)
+  const since = cacheTop ? { since: cacheTop - 600 } : {};
   pool.subscribeMany(RELAYS, [
-    { kinds: [KIND_MSG], '#t': [ROOM], limit: HISTORY },
-    { kinds: [KIND_REACT, KIND_EDIT, KIND_ACTION, KIND_DELETE, KIND_VOTE, KIND_MERGE], '#t': [ROOM], limit: 3000 },
+    { kinds: [KIND_MSG], '#t': [ROOM], limit: HISTORY, ...since },
+    { kinds: [KIND_REACT, KIND_EDIT, KIND_ACTION, KIND_DELETE, KIND_VOTE, KIND_MERGE], '#t': [ROOM], limit: cacheTop ? 1000 : 1500, ...since },
     { kinds: [KIND_PROFILE], '#t': [ROOM] },
     { kinds: [KIND_PRESENCE], '#t': [ROOM], since: now() - ONLINE_TTL },
     { kinds: [KIND_SIGNAL], '#p': [pk], since: now() - 10 },
     { kinds: [KIND_RECEIPT], '#t': [ROOM] },
   ], {
-    onevent: onEvent,
+    // Les évènements déjà en mémoire ne sont ni relus ni revérifiés
+    alreadyHaveEvent: (id) => known.has(id),
+    onevent: (e) => { cachePut(e); onEvent(e); },
     oneose() { loaded = true; queueRender(); updateStatus(); setTimeout(scrollToNewLine, 400); },
   });
-  loadArchive();
+  // L'archive (l'historique ancien) passe après, pour ne pas ralentir le démarrage
+  if (cacheTop) setTimeout(loadArchive, 4000); else loadArchive();
   setTimeout(() => { loaded = true; queueRender(); }, 6000);
   setTimeout(() => { joinsReady = true; }, 8000);
   setInterval(() => sendPresence(), 20000);
@@ -711,6 +739,7 @@ async function getPicker() {
       const inp = $('input');
       const s = inp.selectionStart ?? inp.value.length, en = inp.selectionEnd ?? s;
       inp.setRangeText(x, s, en, 'end');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));   // taille du champ, bouton envoyer, brouillon
       inp.focus();
     }
   });
@@ -947,10 +976,13 @@ list.addEventListener('pointercancel', (e) => { if (g && e.pointerId === g.pid) 
 // Après un appui long ou un glissé, on ignore le "clic" qui suit (pas d'ouverture d'image, etc.)
 list.addEventListener('click', (e) => { if (Date.now() - swallowClick < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
 list.addEventListener('scroll', () => {
+  pinned = nearBottom();
   if (!pop.hidden && pickerTarget?.type === 'react') closePicker();
   if (nearBottom()) { newBelow = 0; noteSeen(); }
   updateJump();
 });
+// Une photo qui finit de charger agrandit la liste : on reste en bas si on y était
+list.addEventListener('load', (e) => { if (pinned && e.target.tagName === 'IMG') list.scrollTop = list.scrollHeight; }, true);
 $('jumpBtn').addEventListener('click', () => { list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }); newBelow = 0; updateJump(); });
 
 // ---------- bouton « ↓ » avec compteur, ligne « Nouveaux messages » ----------
@@ -4746,6 +4778,12 @@ document.addEventListener('visibilitychange', () => { if (panicked && !document.
 $('panicBtn').addEventListener('pointerdown', panic);
 $('panicBtn').addEventListener('click', panic);
 const panicOn = () => store.get('bavard.panic') !== '0';
+// Mode léger : moins d'effets visuels (flous, contours animés…) pour les téléphones modestes. Automatique si peu de mémoire.
+const liteAuto = (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4;
+const liteOn = () => { const v = store.get('bavard.lite'); return v === null ? liteAuto : v === '1'; };
+function applyLite() { document.documentElement.classList.toggle('lite', liteOn()); $('liteToggle').checked = liteOn(); }
+$('liteToggle').addEventListener('change', () => { store.set('bavard.lite', $('liteToggle').checked ? '1' : '0'); applyLite(); });
+applyLite();
 function updatePanicBtn() { $('panicBtn').hidden = !chatOn || !panicOn(); $('panicToggle').checked = panicOn(); }
 $('panicToggle').addEventListener('change', () => { store.set('bavard.panic', $('panicToggle').checked ? '1' : '0'); updatePanicBtn(); });
 // Chez les autres : « X a déclenché le bouton d'urgence » + Compris
@@ -4770,6 +4808,66 @@ $('nickInput').addEventListener('input', () => {
   if (other) $('nickMerge').textContent = `« ${n} » existe déjà : en enregistrant, tu pourras demander à fusionner les deux comptes.`;
 });
 
+// ---------- mémoire locale : la conversation s'affiche tout de suite au lancement (comme WhatsApp) ----------
+// Les évènements reçus sont gardés sur l'appareil (IndexedDB) ; au lancement on les rejoue avant même d'attendre le réseau.
+const CACHE_KINDS = new Set([KIND_MSG, KIND_REACT, KIND_EDIT, KIND_ACTION, KIND_DELETE, KIND_VOTE, KIND_PROFILE, KIND_RECEIPT, KIND_MERGE]);
+const CACHE_REPLACE = new Set([KIND_PROFILE, KIND_RECEIPT]);   // un seul exemplaire par personne (le plus récent)
+const CACHE_MAX = 1500;
+let cacheDb = null, cacheT = 0;
+const cacheBuf = new Map();
+function cacheOpen() {
+  return new Promise((res) => {
+    try {
+      const r = indexedDB.open('bavard-' + ROOM, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('ev', { keyPath: 'key' }).createIndex('at', 'created_at');
+      r.onsuccess = () => res(r.result);
+      r.onerror = r.onblocked = () => res(null);
+    } catch { res(null); }
+  });
+}
+async function cacheLoad() {
+  cacheDb = await Promise.race([cacheOpen(), new Promise((r) => setTimeout(() => r(null), 1500))]);
+  if (!cacheDb) return [];
+  return new Promise((res) => {
+    try {
+      const q = cacheDb.transaction('ev').objectStore('ev').getAll();
+      q.onsuccess = () => res(q.result || []);
+      q.onerror = () => res([]);
+    } catch { res([]); }
+  });
+}
+function cachePut(e) {
+  if (!cacheDb || !CACHE_KINDS.has(e.kind)) return;
+  const key = CACHE_REPLACE.has(e.kind) ? `r:${e.kind}:${e.pubkey}` : e.id;
+  const prev = cacheBuf.get(key);
+  if (prev && prev.created_at > e.created_at) return;
+  cacheBuf.set(key, { key, id: e.id, pubkey: e.pubkey, kind: e.kind, created_at: e.created_at, tags: e.tags, content: e.content, sig: e.sig });
+  clearTimeout(cacheT);
+  cacheT = setTimeout(cacheFlush, 1200);
+}
+function cacheFlush() {
+  if (!cacheDb || !cacheBuf.size) return;
+  try {
+    const st = cacheDb.transaction('ev', 'readwrite').objectStore('ev');
+    for (const e of cacheBuf.values()) st.put(e);
+    cacheBuf.clear();
+    // On ne garde que les plus récents (les profils, eux, restent)
+    const c = st.count();
+    c.onsuccess = () => {
+      let extra = c.result - CACHE_MAX;
+      if (extra <= 0) return;
+      st.index('at').openCursor().onsuccess = (ev) => {
+        const cur = ev.target.result;
+        if (!cur || extra <= 0) return;
+        if (!String(cur.value.key).startsWith('r:')) { cur.delete(); extra--; }
+        cur.continue();
+      };
+    };
+  } catch {}
+}
+window.addEventListener('pagehide', cacheFlush);
+document.addEventListener('visibilitychange', () => { if (document.hidden) cacheFlush(); });
+
 // ---------- mot de passe (redemandé à chaque ouverture / rechargement) ----------
 async function sha256(s) { return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))); }
 // Faux site de révisions, affiché à la place du chat (même adresse, même style) : rien du chat n'est chargé
@@ -4779,7 +4877,7 @@ function showDecoy() {
   if (fav) fav.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>";
   document.body.innerHTML = '<iframe src="cours.html" title="Révisions" style="position:fixed;inset:0;width:100%;height:100%;border:0;display:block"></iframe>';
 }
-function startChat(h) {
+async function startChat(h) {
   chatOn = true;
   updateTitle();
   isAdmin = h === ADMIN_HASH;
@@ -4788,7 +4886,18 @@ function startChat(h) {
   $('partyBtn').hidden = false;
   $('ghostBtn').hidden = !isAdmin;
   updatePanicBtn();
-  connect();
+  // La conversation gardée sur l'appareil s'affiche d'abord, déjà en bas ; le réseau complète ensuite
+  const cached = await cacheLoad();
+  cached.sort((a, b) => a.created_at - b.created_at);
+  let cacheTop = 0;
+  const known = new Set();
+  for (const e of cached) {
+    try { onEvent(e); } catch {}
+    known.add(e.id);
+    if (!CACHE_REPLACE.has(e.kind) && e.created_at > cacheTop) cacheTop = e.created_at;
+  }
+  if (cached.length) render();
+  connect(cacheTop, known);
   initPush();
   if (profile.nick) { sendPresence(); sendProfile(); } else openProfile();
   renderMembers();

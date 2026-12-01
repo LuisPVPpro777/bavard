@@ -1253,3 +1253,13 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 #mergeModal { z-index: 80; }
 .merge-card p { text-align: left; line-height: 1.5; }
 .merge-card small { text-align: left; }
+
+/* ============ Mode léger : pas de flous ni d'animations décoratives (téléphones modestes) ============ */
+.lite *, .lite *::before, .lite *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.lite .av-frame::before, .lite .av-frame::after, .lite .av-frame .fx, .lite .av-frame .fx::before, .lite .av-frame .fx::after,
+.lite .avatar, .lite .crown, .lite .text.big-emoji, .lite .dots i { animation-play-state: paused !important; }
+.lite .chat-head, .lite .composer, .lite .modal { box-shadow: none; }
+.lite .modal { background: rgba(5, 4, 20, .82); }
+.lite .ghost-veil { background: rgba(8, 7, 18, .96); }
+.lite .msg { transition: none !important; }
+.lite-row input { accent-color: var(--accent); }
