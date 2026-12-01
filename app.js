@@ -16,6 +16,7 @@ const KIND_DELETE = 4273;     // suppression d'un message
 const KIND_VOTE = 4274;       // vote à un sondage
 const KIND_SIGNAL = 24271;    // signalisation d'appel (éphémère, chiffrée)
 const KIND_RECEIPT = 34270;   // accusés « reçu / vu » (remplaçable, un par appareil)
+const KIND_MERGE = 4275;      // fusion de deux comptes (signée par chacun des deux)
 const MAX_LEN = 2000;         // longueur max d'un message
 const KIND_PROFILE = 34269;   // profil (remplaçable : nom, couleur, emoji, photo)
 const KIND_PRESENCE = 24269;  // présence / "écrit…" (éphémère)
@@ -176,7 +177,9 @@ let party = null;             // soirée film en cours (voir « soirée film »)
 let ghost = false;            // mode invisible (admins)
 const receipts = new Map();   // pk -> { dv: reçu jusqu'à, rd: lu jusqu'à, at }
 let myDv = 0, myRd = 0;
-let canonCache = null;        // comptes au même nom -> compte principal
+const mergeRecs = new Map();  // `${ancien}>${gardé}` -> { into, ok } : fusion valable quand les deux l'ont signée
+const mergeMap = new Map();   // compte supprimé (appareil) -> compte gardé
+if (isId(store.get('bavard.acct') || '')) mergeMap.set(pk, store.get('bavard.acct'));   // cet appareil a déjà rejoint un compte
 const parties = new Map();    // id -> { id, host, title, at, end }
 const PARTY_RE = /^[0-9a-f]{16}$/;
 const lastJoin = new Map();
@@ -196,9 +199,11 @@ function saveOrd() {
 
 // Qui est cette personne ? (profil le plus récent, sinon infos du message)
 function who(p, snap) {
-  const c = canon(p);
-  if (c === p) return whoRaw(p, snap);
-  return { ...whoRaw(c), pk: c, alias: p, a: whoRaw(p, snap).a };
+  const id = canon(p);
+  if (id === p && !mergeMap.size) return whoRaw(p, snap);
+  const src = acctSrc(id);
+  if (src === p) return { ...whoRaw(p, snap), pk: id };
+  return { ...whoRaw(src), pk: id, alias: p, a: whoRaw(p, snap).a };
 }
 function whoRaw(p, snap) {
   if (p === pk) return { pk: p, n: profile.nick || 'moi', c: profile.color, e: profile.emoji, img: profile.img, a: isAdmin, f: profile.font, fr: profile.frame, st: profile.status };
@@ -233,25 +238,25 @@ const crown = (u) => (u.a ? '<span class="crown" title="Admin">👑</span>' : ''
 function isDeleted(m) {
   const s = m && deletions.get(m.id);
   if (!s) return false;
-  for (const [p, x] of s) if (x.on && (p === m.pk || who(p).a)) return true;
+  for (const [p, x] of s) if (x.on && (canon(p) === canon(m.pk) || who(p).a)) return true;
   return false;
 }
 const preview = (m) => textOf(m) || (m.aud ? '🎤 Message vocal' : m.gif && !m.img ? 'GIF' : m.img ? '📷 Image' : '');
 function textOf(m) {
   const ed = edits.get(m.id);
-  return ed && ed.pk === m.pk ? ed.m : m.m;
+  return ed && canon(ed.pk) === canon(m.pk) ? ed.m : m.m;
 }
 
 // ---------- ajout de données ----------
 function upsertProfile(p, d, at, withImg) {
-  canonCache = null;
   const prev = profiles.get(p);
   const next = prev ? { ...prev } : { n: 'anonyme', c: '', e: '', img: '', a: false, at: -1, imgAt: -1 };
   if (at >= next.at) {
-    Object.assign(next, { n: cleanNick(d.n) || next.n, c: validColor(d.c) ? d.c : next.c, e: cleanEmoji(d.e), a: !!d.a, f: validFont(d.f), fr: validFrame(d.fr), st: cleanStatus(d.st), at });
+    Object.assign(next, { n: cleanNick(d.n) || next.n, c: validColor(d.c) ? d.c : next.c, e: cleanEmoji(d.e), a: !!d.a, f: validFont(d.f), fr: validFrame(d.fr), st: cleanStatus(d.st), ed: Math.max(0, +d.ed || 0), at });
   }
   if (withImg && at >= next.imgAt) { next.img = validImg(d.img) ? d.img : ''; next.imgAt = at; }
   profiles.set(p, next);
+  if (p !== pk && isMe(p)) adoptProfile(p, d, withImg);
   queueRender(); renderMembers();
 }
 function addMessage(o, status = '') {
@@ -268,7 +273,6 @@ function addMessage(o, status = '') {
     at: Math.min(o.at, now() + 60), status, seq: ++msgSeq,
   });
   const nm = messages.get(o.id);
-  canonCache = null;
   let ord = ordMap.get(o.id);
   if (typeof ord !== 'number') {
     ord = nm.at;
@@ -350,7 +354,7 @@ function msgHtml(m, first, reacts) {
   const gone = deleted && !isAdmin;          // les admins voient quand même le contenu
   const tk = !deleted && isMe(m.pk) ? ticksHtml(m) : '';
   const text = gone ? '' : textOf(m);
-  const edited = text !== m.m || (edits.get(m.id)?.pk === m.pk);
+  const edited = text !== m.m || canon(edits.get(m.id)?.pk) === canon(m.pk);
   let ref = '';
   if (m.r) {
     const q = messages.get(m.r);
@@ -366,7 +370,7 @@ function msgHtml(m, first, reacts) {
       return `<button class="chip${pks.includes(pk) ? ' mine' : ''}" data-react="${esc(x)}" title="${esc(names)}">${esc(x)}<b>${pks.length}</b></button>`;
     }).join('') + '</div>';
   }
-  const mine = m.pk === pk;
+  const mine = isMe(m.pk);
   const big = text && onlyEmoji(text) ? ' big-emoji' : '';
   const fk = !gone && !m.img && !m.gif && !m.poll && !m.aud ? fxKey(text) : null;
   const msrc = gone ? '' : m.img ? mediaSrc(m.img) : m.gif;
@@ -539,6 +543,7 @@ function onEvent(e) {
     case KIND_EDIT: addEdit({ msg: tagValue(e, 'e'), pk: e.pubkey, m: d.m, at: e.created_at }); break;
     case KIND_DELETE: addDelete(tagValue(e, 'e'), e.pubkey, e.created_at, !d.r); break;
     case KIND_VOTE: addVote({ poll: tagValue(e, 'e'), pk: e.pubkey, o: d.o, at: e.created_at }); break;
+    case KIND_MERGE: onMergeRec(e, d); break;
     case KIND_ACTION: onAction(e, d); break;
     case KIND_PROFILE: if (e.pubkey !== pk) upsertProfile(e.pubkey, d, e.created_at, true); break;
     case KIND_RECEIPT: onReceipt(e, d); break;
@@ -570,6 +575,7 @@ const me = () => {
   if (profile.font) o.f = profile.font;
   if (profile.frame) o.fr = profile.frame;
   if (profile.status) o.st = profile.status;
+  if (profile.ed) o.ed = profile.ed;
   return o;
 };
 
@@ -655,20 +661,21 @@ function toggleReaction(msgId, x) {
 async function loadArchive() {
   const base = `https://raw.githubusercontent.com/${REPO}/main/archive/`;
   const get = (f) => fetch(base + f + '?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
-  const [msgs, reacts, eds, profs, dels, vts] = await Promise.all(['messages.jsonl', 'reactions.jsonl', 'edits.jsonl', 'profiles.json', 'deletions.jsonl', 'votes.jsonl'].map(get));
+  const [msgs, reacts, eds, profs, dels, vts, mrgs] = await Promise.all(['messages.jsonl', 'reactions.jsonl', 'edits.jsonl', 'profiles.json', 'deletions.jsonl', 'votes.jsonl', 'merges.jsonl'].map(get));
   const lines = (s) => s.split('\n').map(parseJson).filter(Boolean);
   for (const o of lines(msgs)) addMessage(o);
   for (const o of lines(reacts)) addReaction(o);
   for (const o of lines(eds)) addEdit(o);
   for (const o of lines(dels)) addDelete(o.msg, o.pk, +o.at || 0, o.on !== false);
   for (const o of lines(vts)) addVote(o);
+  for (const o of lines(mrgs)) if (isId(o.pk)) onMergeRec({ pubkey: o.pk }, o);
   for (const [p, d] of Object.entries(parseJson(profs) || {})) if (p !== pk) upsertProfile(p, d, d.at || 0, true);
 }
 
 function connect() {
   pool.subscribeMany(RELAYS, [
     { kinds: [KIND_MSG], '#t': [ROOM], limit: HISTORY },
-    { kinds: [KIND_REACT, KIND_EDIT, KIND_ACTION, KIND_DELETE, KIND_VOTE], '#t': [ROOM], limit: 3000 },
+    { kinds: [KIND_REACT, KIND_EDIT, KIND_ACTION, KIND_DELETE, KIND_VOTE, KIND_MERGE], '#t': [ROOM], limit: 3000 },
     { kinds: [KIND_PROFILE], '#t': [ROOM] },
     { kinds: [KIND_PRESENCE], '#t': [ROOM], since: now() - ONLINE_TTL },
     { kinds: [KIND_SIGNAL], '#p': [pk], since: now() - 10 },
@@ -814,7 +821,7 @@ function openMsgMenu(id, x, y) {
   closePicker(); closeGifs();
   menuMsg = m;
   menuOpenedAt = Date.now();
-  const mine = m.pk === pk;
+  const mine = isMe(m.pk);
   const text = textOf(m);
   $('mmReacts').innerHTML = MENU_REACTS.map((r) => `<button type="button" class="${reactions.get(`${m.id}|${pk}|${r}`)?.on ? 'on' : ''}" data-mx="${r}">${r}</button>`).join('')
     + `<button type="button" class="mm-more" data-mx="+" aria-label="Plus de réactions">${ICON.react}</button>`;
@@ -1131,7 +1138,7 @@ async function exportZip() {
       const parts = [];
       const gone = isDeleted(m);
       const text = textOf(m);
-      if (text) parts.push(oneLine(text) + (edits.get(m.id)?.pk === m.pk ? ' (modifié)' : ''));
+      if (text) parts.push(oneLine(text) + (edits.has(m.id) && canon(edits.get(m.id).pk) === canon(m.pk) ? ' (modifié)' : ''));
       if (m.img || m.gif || m.aud) {
         const base = stamp(m.at).replace(' ', '_');
         let name = base, i = 2;
@@ -1828,15 +1835,20 @@ $('joinForm').addEventListener('submit', (e) => {
   if (!n) return;
   const next = { nick: n, color: validColor(draft.color) ? draft.color : COLORS[0], emoji: cleanEmoji(draft.emoji), img: validImg(draft.img) ? draft.img : '',
     font: validFont(draft.font), frame: validFrame(draft.frame), status: cleanStatus($('statusInput').value) };
-  const changed = JSON.stringify(profile) !== JSON.stringify(next);
+  const { ed: prevEd = 0, ...cur } = profile;
+  mergeOldNick = profile.nick || n;   // le nom d'avant, pour que l'autre sache qui demande
+  const changed = JSON.stringify(cur) !== JSON.stringify(next);
+  next.ed = changed ? now() : prevEd;
   profile = next;
-  canonCache = null;
   store.set('bavard.profile', JSON.stringify(profile));
   $('joinModal').hidden = true;
   queueRender(); renderMembers();
   if (changed) sendProfile();
   sendPresence();
   $('input').focus();
+  // Ce pseudo appartient déjà à un autre compte : on propose de fusionner (un appareil seul seulement)
+  const t = canon(pk) === pk && devicesOf(pk).length === 1 ? mergeTargetFor(n) : null;
+  if (t && !noMerge.has(t.id)) askMerge(t);
 });
 $('joinModal').addEventListener('click', (e) => { if (e.target === $('joinModal') && profile.nick) $('joinModal').hidden = true; });
 $('settingsBtn').addEventListener('click', openProfile);
@@ -2189,6 +2201,7 @@ function onSignalEvent(e) {
   let d = null;
   try { d = JSON.parse(n44.decrypt(e.content, convKey(e.pubkey))); } catch { return; }
   if (d && typeof d.p === 'string') { onPartySignal(e.pubkey, d).catch(() => {}); return; }
+  if (d && /^m(req|ok|no|cancel)$/.test(d.t || '')) { onMergeSignal(e.pubkey, d).catch(() => {}); return; }
   onSignal(e.pubkey, d).catch(() => {});
 }
 let iceCache = null;
@@ -4501,31 +4514,147 @@ $('galleryModal').addEventListener('click', (e) => {
   if (g) { $('lightboxImg').src = g.dataset.src; $('lightboxImg').classList.remove('pp'); $('lightbox').hidden = false; }
 });
 
-// ---------- même nom = même personne (plusieurs appareils) ----------
-// Le compte le plus ancien garde son profil ; celui qui prend ce nom devient un « deuxième appareil ».
-function canonMap() {
-  if (canonCache) return canonCache;
-  const first = new Map();
-  for (const m of messages.values()) if (!(first.get(m.pk) <= m.at)) first.set(m.pk, m.at);
-  const byName = new Map();
-  const nameOf = (p) => (p === pk ? profile.nick : profiles.get(p)?.n) || '';
-  for (const p of new Set([...profiles.keys(), pk])) {
-    const n = nameOf(p);
-    if (!n || n === 'anonyme') continue;
-    if (!byName.has(n)) byName.set(n, []);
-    byName.get(n).push(p);
-  }
-  const map = new Map();
-  for (const ps of byName.values()) {
-    if (ps.length < 2) continue;
-    ps.sort((a, b) => ((first.get(a) ?? Infinity) - (first.get(b) ?? Infinity)) || (a < b ? -1 : 1));
-    for (const p of ps.slice(1)) map.set(p, ps[0]);
-  }
-  canonCache = map;
-  return map;
-}
-const canon = (p) => canonMap().get(p) || p;
+// ---------- comptes : un compte peut avoir plusieurs appareils ----------
+// Chaque appareil a son identifiant (créé à sa première visite) et ne le change jamais, même s'il change de pseudo.
+// Une fusion n'est valable que si les deux comptes l'ont signée : l'ancien (« je rejoins X ») et le gardé (« j'accepte »).
+// L'ancien compte disparaît alors partout : ses messages passent sur le compte gardé, son appareil en devient un appareil.
+function canon(p) { let x = p, i = 0; while (mergeMap.has(x) && i++ < 6) x = mergeMap.get(x); return x; }
 const isMe = (p) => p === pk || canon(p) === canon(pk);
+const devicesOf = (id) => [id, ...[...mergeMap.keys()].filter((p) => p !== id && canon(p) === id)];
+function onMergeRec(e, d) {
+  const into = isId(d.into) ? d.into : '', ok = isId(d.ok) ? d.ok : '';
+  if (!into && !ok) return;
+  const key = into ? `${e.pubkey}>${into}` : `${ok}>${e.pubkey}`;
+  const r = mergeRecs.get(key) || {};
+  if (into) r.into = true; else r.ok = true;
+  mergeRecs.set(key, r);
+  if (!r.into || !r.ok) return;
+  const [from, to] = key.split('>');
+  if (from === to || canon(to) === from || mergeMap.get(from) === to) return;
+  mergeMap.set(from, to);
+  queueRender();
+  renderMembers();
+}
+// Profil d'un compte = la dernière modification faite depuis n'importe lequel de ses appareils
+const editAt = (p) => (p === pk ? profile.ed || 0 : profiles.get(p)?.ed || 0);
+function acctSrc(id, skip) {
+  // (un appareil dont le profil n'est pas encore arrivé est ignoré : pas de « anonyme » au chargement)
+  let best = '', bestEd = -1;
+  for (const p of devicesOf(id)) {
+    if (p === skip || (p !== pk && !profiles.has(p))) continue;
+    const ed = editAt(p);
+    if (ed > bestEd) { bestEd = ed; best = p; }
+  }
+  return best || id;
+}
+// Un autre appareil du même compte a modifié le profil : cet appareil reprend la même version
+function adoptProfile(p, d, withImg) {
+  const ed = +d.ed || 0;
+  let changed = false;
+  if (ed > (profile.ed || 0)) {
+    Object.assign(profile, { nick: cleanNick(d.n) || profile.nick, color: validColor(d.c) ? d.c : profile.color, emoji: cleanEmoji(d.e),
+      font: validFont(d.f), frame: validFrame(d.fr), status: cleanStatus(d.st), ed });
+    changed = true;
+  }
+  if (withImg && ed >= (profile.ed || 0)) { const img = validImg(d.img) ? d.img : ''; if (img !== profile.img) { profile.img = img; changed = true; } }
+  if (changed) { store.set('bavard.profile', JSON.stringify(profile)); queueRender(); }
+}
+
+// --- demande de fusion ---
+let mergePending = null;      // demande envoyée : { id, target, timer }
+let mergeIncoming = null;     // demande reçue : { from, id }
+let mergeOldNick = '';
+const noMerge = new Set((() => { try { return JSON.parse(store.get('bavard.nomerge') || '[]'); } catch { return []; } })());
+function mergeCard(html) { $('mergeCard').innerHTML = html; $('mergeModal').hidden = false; }
+function closeMerge() { $('mergeModal').hidden = true; }
+// Un autre compte porte déjà ce pseudo ? (on préfère un compte en ligne)
+function mergeTargetFor(n) {
+  const mine = canon(pk);
+  let best = null;
+  for (const p of profiles.keys()) {
+    const id = canon(p);
+    if (id === mine || who(p).n !== n) continue;
+    const on = devicesOf(id).some((x) => online.has(x));
+    if (!best || (on && !best.on)) best = { id, on };
+  }
+  return best;
+}
+function askMerge(t) {
+  const n = esc(who(t.id).n);
+  mergeCard(`<div class="card-emoji">🔗</div><h2>Fusionner avec « ${n} » ?</h2>
+    <p>Ce pseudo appartient déjà à un compte. Si c’est toi sur un autre appareil, vous pouvez fusionner : <b>ce compte-ci sera supprimé</b>, ses messages passeront sur « ${n} », et cet appareil deviendra un appareil de « ${n} » (même profil, mêmes messages).</p>
+    <small>« ${n} » doit accepter depuis son appareil${t.on ? '' : ' — il n’est pas en ligne pour l’instant'}.</small>
+    <div class="gift-actions"><button type="button" class="ghost-btn" data-mg="keep" data-to="${t.id}">Garder deux comptes</button><button type="button" class="primary" data-mg="req" data-to="${t.id}">Demander la fusion</button></div>`);
+}
+function sendMergeReq(target) {
+  const id = toHex(crypto.getRandomValues(new Uint8Array(8)));
+  for (const d of devicesOf(target)) signal(d, { t: 'mreq', id, n: mergeOldNick || profile.nick });
+  clearTimeout(mergePending?.timer);
+  mergePending = { id, target, timer: setTimeout(() => {
+    if (mergePending?.id !== id) return;
+    mergePending = null;
+    mergeCard(`<div class="card-emoji">⌛</div><h2>Pas de réponse</h2><p>« ${esc(who(target).n)} » n’a pas répondu. Réessaie quand son appareil est ouvert sur Bavard.</p><button type="button" class="primary" data-mg="close">OK</button>`);
+  }, 120000) };
+  mergeCard(`<div class="card-emoji">⏳</div><h2>Demande envoyée</h2><p>En attente de « ${esc(who(target).n)} » : il doit accepter depuis son appareil (Bavard ouvert).</p><button type="button" class="ghost-btn" data-mg="cancel">Annuler la demande</button>`);
+}
+async function onMergeSignal(from, d) {
+  if (!/^[0-9a-f]{16}$/.test(d.id || '')) return;
+  if (d.t === 'mreq') {
+    if (isMe(from) || mergeMap.has(from)) return;
+    mergeIncoming = { from, id: d.id };
+    const n = esc(cleanNick(d.n) || who(from).n), me2 = esc(who(pk).n);
+    mergeCard(`<div class="card-emoji">🔗</div><h2>Fusionner « ${n} » avec ton compte ?</h2>
+      <p>Le compte « ${n} » demande à fusionner avec « ${me2} ». Si tu acceptes, <b>« ${n} » sera supprimé</b>, ses messages passeront sur ton compte, et son appareil deviendra un appareil de ton compte : il pourra écrire en ton nom et modifier ton profil.</p>
+      <small>Accepte seulement si c’est toi sur un autre appareil.</small>
+      <div class="gift-actions"><button type="button" class="ghost-btn" data-mg="refuse">Refuser</button><button type="button" class="primary" data-mg="accept">Accepter la fusion</button></div>`);
+    vibrate([120, 60, 120]);
+    return;
+  }
+  if (d.t === 'mcancel') { if (mergeIncoming?.id === d.id && mergeIncoming.from === from) { mergeIncoming = null; closeMerge(); } return; }
+  if (!mergePending || mergePending.id !== d.id || canon(from) !== mergePending.target) return;
+  clearTimeout(mergePending.timer);
+  if (d.t === 'mno') {
+    mergePending = null;
+    mergeCard(`<div class="card-emoji">🙅</div><h2>Fusion refusée</h2><p>« ${esc(who(from).n)} » a refusé. Les deux comptes restent séparés.</p><button type="button" class="primary" data-mg="close">OK</button>`);
+  } else if (d.t === 'mok') await finishMerge(from);
+}
+async function acceptMerge() {
+  const m = mergeIncoming;
+  if (!m) return;
+  mergeIncoming = null;
+  const evt = sign(KIND_MERGE, { ok: m.from }, [['p', m.from]]);
+  onMergeRec(evt, { ok: m.from });
+  publish(evt).catch(() => {});
+  signal(m.from, { t: 'mok', id: m.id });
+  mergeCard(`<div class="card-emoji">✅</div><h2>Fusion acceptée</h2><p>L’autre appareil fait maintenant partie de ton compte. Ses anciens messages apparaissent sous ton nom.</p><button type="button" class="primary" data-mg="close">OK</button>`);
+}
+async function finishMerge(dev) {
+  const target = mergePending.target;
+  mergePending = null;
+  mergeCard('<div class="card-emoji">⏳</div><h2>Fusion en cours…</h2>');
+  // Ce compte-ci prend le profil du compte gardé (sans le remplacer par le sien)
+  const src = acctSrc(target, pk), u = whoRaw(src);
+  const evt = sign(KIND_MERGE, { into: dev }, [['p', dev]]);
+  try { await Promise.race([publish(evt), new Promise((_, rej) => setTimeout(rej, 8000))]); }
+  catch { mergeCard('<div class="card-emoji">😕</div><h2>Fusion pas enregistrée</h2><p>Problème de réseau. Réessaie dans un moment.</p><button type="button" class="primary" data-mg="close">OK</button>'); return; }
+  onMergeRec(evt, { into: dev });
+  profile = { nick: u.n, color: validColor(u.c) ? u.c : profile.color, emoji: u.e || '', img: u.img || '', font: u.f || '', frame: u.fr || '', status: u.st || '', ed: editAt(src) };
+  store.set('bavard.profile', JSON.stringify(profile));
+  store.set('bavard.acct', dev);
+  mergeCard('<div class="card-emoji">✅</div><h2>Comptes fusionnés</h2><p>Cet appareil fait maintenant partie du compte. La page se recharge…</p>');
+  setTimeout(() => location.reload(), 1200);
+}
+$('mergeModal').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mg]');
+  if (!b) return;
+  const a = b.dataset.mg;
+  if (a === 'req') sendMergeReq(b.dataset.to);
+  else if (a === 'keep') { noMerge.add(b.dataset.to); store.set('bavard.nomerge', JSON.stringify([...noMerge])); closeMerge(); }
+  else if (a === 'cancel') { if (mergePending) { for (const d of devicesOf(mergePending.target)) signal(d, { t: 'mcancel', id: mergePending.id }); clearTimeout(mergePending.timer); mergePending = null; } closeMerge(); }
+  else if (a === 'accept') acceptMerge();
+  else if (a === 'refuse') { if (mergeIncoming) signal(mergeIncoming.from, { t: 'mno', id: mergeIncoming.id }); mergeIncoming = null; closeMerge(); }
+  else if (a === 'close') closeMerge();
+});
 
 // ---------- coches : 🕒 en cours, ✓ envoyé, ✓✓ reçu, ✓✓ bleu vu ----------
 // Chaque appareil publie « reçu jusqu'à » et « lu jusqu'à » (un seul petit évènement, remplacé à chaque fois).
@@ -4636,9 +4765,9 @@ $('panicOk').addEventListener('click', () => {
 // Pseudo déjà pris : on prévient que les deux comptes vont fusionner
 $('nickInput').addEventListener('input', () => {
   const n = cleanNick($('nickInput').value);
-  const other = n && [...profiles.entries()].find(([p, pr]) => p !== pk && pr.n === n);
+  const other = n && [...profiles.entries()].find(([p, pr]) => !isMe(p) && pr.n === n);
   $('nickMerge').hidden = !other;
-  if (other) $('nickMerge').textContent = `« ${n} » existe déjà : ton compte sera fusionné avec celui-ci (comme un 2e appareil de la même personne).`;
+  if (other) $('nickMerge').textContent = `« ${n} » existe déjà : en enregistrant, tu pourras demander à fusionner les deux comptes.`;
 });
 
 // ---------- mot de passe (redemandé à chaque ouverture / rechargement) ----------

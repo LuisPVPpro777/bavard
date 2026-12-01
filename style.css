@@ -1249,3 +1249,7 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 .restore-btn { margin-left: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); border-radius: 999px; padding: 2px 10px;
   font-size: 12px; font-weight: 600; font-style: normal; text-decoration: none; cursor: pointer; }
 .restore-btn:hover { border-color: var(--accent); }
+
+#mergeModal { z-index: 80; }
+.merge-card p { text-align: left; line-height: 1.5; }
+.merge-card small { text-align: left; }

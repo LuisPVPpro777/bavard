@@ -14,12 +14,14 @@ const KIND_REACT = 4270;
 const KIND_EDIT = 4271;
 const KIND_DELETE = 4273;
 const KIND_VOTE = 4274;
+const KIND_MERGE = 4275;   // fusion de deux comptes (signée par chacun)
 const KIND_PROFILE = 34269;
 const MSG_FILE = 'archive/messages.jsonl';
 const REACT_FILE = 'archive/reactions.jsonl';
 const EDIT_FILE = 'archive/edits.jsonl';
 const DEL_FILE = 'archive/deletions.jsonl';
 const VOTE_FILE = 'archive/votes.jsonl';
+const MERGE_FILE = 'archive/merges.jsonl';
 const PROFILE_FILE = 'archive/profiles.json';
 const TXT_FILE = 'chat.txt';
 
@@ -31,6 +33,7 @@ const reactions = new Map(readJsonl(REACT_FILE).map((r) => [`${r.msg}|${r.pk}|${
 const edits = new Map(readJsonl(EDIT_FILE).map((x) => [x.msg, x]));
 const votes = new Map(readJsonl(VOTE_FILE).map((x) => [`${x.poll}|${x.pk}`, x]));
 const deletions = new Map(readJsonl(DEL_FILE).map((x) => [`${x.msg}|${x.pk}`, x]));
+const merges = new Map(readJsonl(MERGE_FILE).map((x) => [x.id, x]));
 let profiles = {};
 try { profiles = JSON.parse(fs.readFileSync(PROFILE_FILE, 'utf8')); } catch {}
 
@@ -49,7 +52,7 @@ function fetchRelay(url) {
     const timer = setTimeout(finish, 45000);
     const req = () => {
       batch = 0;
-      const f = { kinds: [KIND_MSG, KIND_REACT, KIND_EDIT, KIND_DELETE, KIND_VOTE], '#t': [ROOM], since, limit: 500 };
+      const f = { kinds: [KIND_MSG, KIND_REACT, KIND_EDIT, KIND_DELETE, KIND_VOTE, KIND_MERGE], '#t': [ROOM], since, limit: 500 };
       if (until) f.until = until;
       ws.send(JSON.stringify(['REQ', 'a' + pages, f]));
     };
@@ -175,6 +178,11 @@ for (const e of results.flat()) {
     if (votes.get(key)?.at >= e.created_at) continue;
     votes.set(key, { poll, pk: e.pubkey, o: d.o, at: e.created_at });
     added++;
+  } else if (e.kind === KIND_MERGE) {
+    const into = isId(d.into) ? d.into : '', ok = isId(d.ok) ? d.ok : '';
+    if ((!into && !ok) || merges.has(e.id)) continue;
+    merges.set(e.id, { id: e.id, pk: e.pubkey, ...(into ? { into } : { ok }), at: e.created_at });
+    added++;
   } else if (e.kind === KIND_DELETE) {
     const msg = (e.tags.find((t) => t[0] === 'e') || [])[1];
     const prev = deletions.get(`${msg}|${e.pubkey}`);
@@ -185,11 +193,25 @@ for (const e of results.flat()) {
   }
 }
 
+// Fusions de comptes valables (signées par les deux comptes) : ancien -> gardé
+const mergeOf = new Map();
+{
+  const recs = new Map();
+  for (const x of merges.values()) {
+    const key = x.into ? `${x.pk}>${x.into}` : `${x.ok}>${x.pk}`;
+    const r = recs.get(key) || {};
+    if (x.into) r.into = true; else r.ok = true;
+    recs.set(key, r);
+  }
+  for (const [key, r] of recs) if (r.into && r.ok) { const [a, b] = key.split('>'); if (a !== b) mergeOf.set(a, b); }
+}
+const canon = (p) => { let x = p, i = 0; while (mergeOf.has(x) && i++ < 6) x = mergeOf.get(x); return x; };
+
 // Messages supprimés (par leur auteur ou un admin) : marqués, et masqués dans chat.txt
 const deletedIds = new Set();
 for (const x of deletions.values()) {
   const m = messages.get(x.msg);
-  if (m && x.on !== false && (x.pk === m.pk || profiles[x.pk]?.a)) deletedIds.add(m.id);
+  if (m && x.on !== false && (canon(x.pk) === canon(m.pk) || profiles[x.pk]?.a)) deletedIds.add(m.id);
 }
 for (const m of messages.values()) {
   // Le message reste dans l'archive (les admins peuvent encore le voir), marqué comme supprimé
@@ -197,8 +219,8 @@ for (const m of messages.values()) {
   // Restauré : on enlève la marque (sauf les très anciens supprimés dont le contenu a été effacé)
   else if (m.del && (m.m || m.img || m.gif || m.aud || m.poll)) { const { del, ...rest } = m; messages.set(m.id, rest); }
 }
-const textOf = (m) => { const ed = edits.get(m.id); return ed && ed.pk === m.pk ? ed.m : m.m; };
-const isEdited = (m) => edits.get(m.id)?.pk === m.pk;
+const textOf = (m) => { const ed = edits.get(m.id); return ed && canon(ed.pk) === canon(m.pk) ? ed.m : m.m; };
+const isEdited = (m) => edits.has(m.id) && canon(edits.get(m.id).pk) === canon(m.pk);
 
 const sortedMsgs = [...messages.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 const sortedReacts = [...reactions.values()].sort((a, b) => a.at - b.at);
@@ -242,5 +264,7 @@ const sortedVotes = [...votes.values()].sort((a, b) => a.at - b.at);
 fs.writeFileSync(VOTE_FILE, sortedVotes.map((x) => JSON.stringify(x)).join('\n') + (sortedVotes.length ? '\n' : ''));
 const sortedDels = [...deletions.values()].sort((a, b) => a.at - b.at);
 fs.writeFileSync(DEL_FILE, sortedDels.map((x) => JSON.stringify(x)).join('\n') + (sortedDels.length ? '\n' : ''));
+const sortedMerges = [...merges.values()].sort((a, b) => a.at - b.at);
+fs.writeFileSync(MERGE_FILE, sortedMerges.map((x) => JSON.stringify(x)).join('\n') + (sortedMerges.length ? '\n' : ''));
 fs.writeFileSync(PROFILE_FILE, JSON.stringify(profiles, null, 1) + '\n');
 console.log(`Relais lus: ${results.map((r) => r.length).join(', ')} événements — ${added} nouveaux — total ${sortedMsgs.length} messages.`);

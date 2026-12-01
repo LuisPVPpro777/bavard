@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Caveat:wght@400;700&family=Special+Elite&family=VT323&family=MedievalSharp&family=Playfair+Display:wght@400;700&family=Comic+Neue:wght@400;700&family=Orbitron:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Creepster&family=JetBrains+Mono:wght@400;700&family=Lobster&family=Bangers&family=Press+Start+2P&family=Dancing+Script:wght@400;700&family=Indie+Flower&family=Bebas+Neue&family=Rubik+Glitch&family=Cinzel:wght@400;700&family=Rye&family=Fredoka:wght@400;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
   <link rel="icon" id="favicon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 </head>
 <body>
@@ -301,6 +301,8 @@
     <div class="yth-body" id="ythGrid"></div>
   </div>
 
+  <!-- Fusion de deux comptes -->
+  <div class="modal" id="mergeModal" hidden><div class="card merge-card" id="mergeCard"></div></div>
   <!-- Mode invisible (admins) -->
   <div class="ghost-veil" id="ghostVeil" hidden>
     <div class="gv-card"><div class="gv-ic">🙈</div><b>Mode invisible</b><p>Tu apparais hors ligne pour tout le monde et rien n’est marqué comme vu.</p><button type="button" class="primary" id="ghostOff">Revenir</button></div>
@@ -378,6 +380,6 @@
     </form>
   </div>
 
-  <script type="module" src="app.js?v=31"></script>
+  <script type="module" src="app.js?v=32"></script>
 </body>
 </html>
