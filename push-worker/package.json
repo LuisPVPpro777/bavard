@@ -1,0 +1,11 @@
+{
+  "name": "bavard-push",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nostr-tools": "2.7.2"
+  },
+  "devDependencies": {
+    "wrangler": "4.156.0"
+  }
+}
