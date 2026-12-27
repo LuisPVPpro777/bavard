@@ -1989,7 +1989,11 @@ function updateComposerState() {
 // ---------- messages vocaux ----------
 const AUD_MAX_SEC = 60;
 const AUD_MAX_LEN = 125000;   // au-delà, les relais refusent
-const fmtDur = (s) => { s = Math.max(0, Math.round(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const fmtDur = (s) => {
+  s = Math.max(0, Math.round(s || 0));
+  const two = (n) => String(n).padStart(2, '0'), h = Math.floor(s / 3600);
+  return h ? `${two(h)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+};
 const getMic = () => (callSession(), navigator.mediaDevices).getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
 // Lecture
 const vp = { audio: new Audio(), id: null, speed: 1 };
@@ -2335,6 +2339,7 @@ async function resumeCall() {
   listenSignals();
   if (!c) return;
   keepAwake();
+  keepSound?.play().catch(() => {});
   try { actx?.resume(); } catch {}
   $('callAudio').play().catch(() => {});
   $('callRemote').play().catch(() => {});
@@ -2354,11 +2359,26 @@ async function resumeCall() {
 document.addEventListener('visibilitychange', resumeCall);
 window.addEventListener('online', resumeCall);
 window.addEventListener('pageshow', resumeCall);
+// Petit son quasi inaudible en boucle pendant l'appel : le téléphone voit une appli qui joue du son
+let keepSound = null;
+function silentLoop() {
+  const rate = 8000, n = rate * 10, v = new DataView(new ArrayBuffer(44 + n));
+  const txt = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  txt(0, 'RIFF'); v.setUint32(4, 36 + n, true); txt(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate, true);
+  v.setUint16(32, 1, true); v.setUint16(34, 8, true); txt(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128 + (i % 80 < 40 ? 1 : 0));
+  const a = new Audio(URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' })));
+  a.loop = true;
+  return a;
+}
 function callSession() {
   if (!call) return;
   try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch {}
   try { if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: 'Appel en cours', artist: 'Bavard' }); } catch {}
   keepAwake();
+  keepSound ||= silentLoop();
+  keepSound.play().catch(() => {});
 }
 function onPcState(pc) {
   if (!call || call.pc !== pc) return;
@@ -2501,6 +2521,7 @@ function endCall(st) {
   call = null;
   c.timers.forEach(clearTimeout); clearInterval(c.clock); clearTimeout(c.dropTimer);
   wake?.release().catch(() => {}); wake = null;
+  keepSound?.pause();
   try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; if (navigator.mediaSession) navigator.mediaSession.metadata = null; } catch {}
   stopTone();
   try { c.pc?.close(); } catch {}
@@ -2588,7 +2609,7 @@ function stopTone() { clearInterval(toneTimer); toneTimer = 0; }
 function callStateText() {
   if (!call) return '';
   return { starting: call.video ? 'Accès au micro et à la caméra…' : 'Accès au micro…', ringing: 'Ça sonne…', incoming: call.video ? 'Appel vidéo entrant…' : 'Appel vocal entrant…',
-    connecting: 'Connexion…', reconnecting: 'Reconnexion…', active: fmtDur((Date.now() - call.startAt) / 1000) }[call.state] || '';
+    connecting: 'Connexion…', reconnecting: 'Reconnexion…', active: new Date(Date.now() - call.startAt).toISOString().slice(11, 19) }[call.state] || '';
 }
 function showCall() {
   if (!call) return;
