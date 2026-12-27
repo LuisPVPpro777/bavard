@@ -2491,7 +2491,7 @@ async function startCall(peer, video = false) {
 }
 function incomingCall(from, id, at, video = false) {
   if (callLogs.has(id) || from === pk) return;
-  if (call || party) { if (call?.id !== id) signal(from, { t: 'busy', call: id }); return; }
+  if (call && call.id !== id && (call.state === 'reconnecting' || (call.peer === from && !['starting', 'ringing'].includes(call.state)))) endCall('taken'); if (call || party) { if (call?.id !== id) signal(from, { t: 'busy', call: id }); return; }
   call = { id, peer: from, role: 'callee', video, facing: 'user', state: 'incoming', timers: [] };
   iceServers();
   vp.audio.pause();
