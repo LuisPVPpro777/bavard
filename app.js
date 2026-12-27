@@ -4671,7 +4671,6 @@ function panic(e) {
   e?.preventDefault?.();
   if (panicked) return;
   panicked = true;
-  try { localStorage.removeItem('bavard.stay'); document.cookie = 'bavard.stay=; max-age=0; path=/'; } catch {}
   // autoplay=true : l'appli Spotify (ou le lecteur web connecté) lance la chanson toute seule
   const url = `https://open.spotify.com/track/${LOIC[Math.floor(Math.random() * LOIC.length)]}?autoplay=true`;
   // Plus rien à l'écran, tout de suite
