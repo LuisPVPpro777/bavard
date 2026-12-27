@@ -2609,7 +2609,7 @@ function stopTone() { clearInterval(toneTimer); toneTimer = 0; }
 function callStateText() {
   if (!call) return '';
   return { starting: call.video ? 'Accès au micro et à la caméra…' : 'Accès au micro…', ringing: 'Ça sonne…', incoming: call.video ? 'Appel vidéo entrant…' : 'Appel vocal entrant…',
-    connecting: 'Connexion…', reconnecting: 'Reconnexion…', active: new Date(Date.now() - call.startAt).toISOString().slice(11, 19) }[call.state] || '';
+    connecting: 'Connexion…', reconnecting: 'Reconnexion…', active: new Date(call.startAt ? Math.max(0, Date.now() - call.startAt) : 0).toISOString().slice(11, 19) }[call.state] || '';
 }
 function showCall() {
   if (!call) return;
@@ -4830,7 +4830,7 @@ $('accountForm').addEventListener('submit', async (e) => {
   } catch { msg.textContent = 'Problème de réseau, réessaie.'; btn.disabled = false; }
 });
 {
-  if (store.get('bavard.stay') === '1') enter();
+  if (store.get('bavard.stay') === '1') { $('gate').hidden = true; enter(); }
   else { $('gate').hidden = false; $('gateInput').focus(); }
   $('gateForm').addEventListener('submit', async (e) => {
     e.preventDefault();
