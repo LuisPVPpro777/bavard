@@ -2377,8 +2377,8 @@ function callSession() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch {}
   try { if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: 'Appel en cours', artist: 'Bavard' }); } catch {}
   keepAwake();
-  keepSound ||= silentLoop();
-  keepSound.play().catch(() => {});
+  
+  keepSound?.play().catch(() => {});
 }
 function onPcState(pc) {
   if (!call || call.pc !== pc) return;
