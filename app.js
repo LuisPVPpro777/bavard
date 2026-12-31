@@ -1232,9 +1232,6 @@ async function postPush(path, body) {
   if (!r.ok) throw new Error(path + ' ' + r.status);
   return r.json();
 }
-// À passer à true une fois push-worker déployé avec ROOMS : l'ancien serveur enverrait à tous les messages de la conversation principale
-const PUSH_ROOMS = false;
-const pushAllowed = () => PUSH_ROOMS || !!convs[MAIN_ROOM];
 async function initPush() {
   if (!pushSupported) { setBell(false); return; }
   try {
@@ -1242,11 +1239,10 @@ async function initPush() {
     const sub = await swReg.pushManager.getSubscription();
     setBell(!!sub && Notification.permission === 'granted');
     // Ré-enregistre l'abonnement à chaque visite (au cas où le relais l'aurait oublié)
-    if (sub && pushAllowed() && Notification.permission === 'granted') postPush('/subscribe', { pk, sub: sub.toJSON(), rooms: Object.keys(convs) }).catch(() => {});
+    if (sub && Notification.permission === 'granted') postPush('/subscribe', { pk, sub: sub.toJSON(), rooms: Object.keys(convs) }).catch(() => {});
   } catch { setBell(false); }
 }
 async function enablePush() {
-  if (!pushAllowed()) { toast('Les notifications ne sont pas encore disponibles pour cette conversation'); return; }
   if (!pushSupported) {
     if (isIOS && !isStandalone) { $('iosModal').hidden = false; return; }
     toast('Ce navigateur ne gère pas les notifications');
