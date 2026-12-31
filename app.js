@@ -27,6 +27,8 @@ const KIND_MERGE = 4275;      // fusion de deux comptes (signée par chacun des 
 const MAX_LEN = 2000;         // longueur max d'un message
 const KIND_PROFILE = 34269;   // profil (remplaçable : nom, couleur, emoji, photo)
 const KIND_PRESENCE = 24269;  // présence / "écrit…" (éphémère)
+const MEDIA_PARTS = 40;       // morceaux maximum par fichier
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const HISTORY = 300;
 const ONLINE_TTL = 60;
 const PAGE = matchMedia('(hover: none)').matches ? 80 : 250;
@@ -118,7 +120,9 @@ const validImg = (s) => typeof s === 'string' && /^data:image\/(webp|jpeg|png);b
 const validMedia = (s) => typeof s === 'string' && (/^data:image\/(webp|jpeg|png|gif);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 400000 || /^media\/[0-9a-f]{64}\.(webp|jpg|png|gif)$/.test(s));
 // Message vocal : enregistrement envoyé tel quel, ou fichier de l'archive
 const validAud = (s) => typeof s === 'string' && (/^data:audio\/(webm|ogg|mp4|mpeg)(;codecs=[\w.]+)?;base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 200000 || /^media\/[0-9a-f]{64}\.(webm|ogg|m4a|mp3)$/.test(s));
-const mediaSrc = (s) => s;
+// Fichier en qualité d'origine, envoyé à part : { id, t: type, s: taille, n: morceaux }
+const cleanMi = (o) => (o && typeof o === 'object' && /^[0-9a-f]{32}$/.test(o.id || '') && /^(image\/(jpeg|png|webp|gif|avif)|audio\/(webm|ogg|mp4|mpeg))$/.test(o.t || '')
+  && o.s > 0 && Number.isInteger(o.n) && o.n > 0 && o.n <= MEDIA_PARTS ? { id: o.id, t: o.t, s: +o.s, n: o.n } : null);
 const validGif = (s) => typeof s === 'string' && s.length < 500 && /^https:\/\/(media\d*|i)\.giphy\.com\/[^\s\"'<>]+$/.test(s);
 const isId = (id) => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id);
 const truncate = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -263,6 +267,7 @@ function upsertProfile(p, d, at, withImg) {
 function wipe(m) {
   if (m.wiped) return;
   m.wiped = true;
+  if (m.mi) { dropMedia(m); m.mi = null; }
   m.m = m.img = m.gif = m.aud = m.wf = ''; m.poll = null;
   edits.delete(m.id);
   for (const x of messages.values()) if (x.r === m.id) x.rq = '';
@@ -280,19 +285,21 @@ function wipe(m) {
   } catch {}
 }
 function addMessage(o, status = '') {
-  const img = validMedia(o.img) ? o.img : '';
+  const img = validMedia(o.img) ? o.img : cleanMi(o.mi)?.t.startsWith('image/') ? BLANK : '';
   const gif = validGif(o.gif) ? o.gif : '';
   const poll = cleanPoll(o.poll);
-  const aud = validAud(o.aud) ? o.aud : '';
+  const mi = cleanMi(o.mi);
+  const aud = validAud(o.aud) ? o.aud : mi?.t.startsWith('audio/') ? 'mi' : '';
   if (!isId(o.id) || typeof (o.m ?? '') !== 'string' || (!String(o.m ?? '').trim() && !img && !gif && !o.del && !poll && !aud)) return false;
   const known = messages.get(o.id);
   if (known) { if (known.status && !status) { known.status = ''; queueRender(); } return false; }
   messages.set(o.id, {
-    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: String(o.m ?? '').slice(0, MAX_LEN), img, gif, poll, aud, dur: aud ? Math.max(0, Math.min(600, +o.dur || 0)) : 0, wf: typeof o.wf === 'string' && /^[0-9]{1,64}$/.test(o.wf) ? o.wf : '', c: validColor(o.c) ? o.c : '',
+    id: o.id, pk: o.pk, n: cleanNick(o.n) || 'anonyme', m: String(o.m ?? '').slice(0, MAX_LEN), img, gif, poll, aud, mi, dur: aud ? Math.max(0, Math.min(86400, +o.dur || 0)) : 0, wf: typeof o.wf === 'string' && /^[0-9]{1,64}$/.test(o.wf) ? o.wf : '', c: validColor(o.c) ? o.c : '',
     e: cleanEmoji(o.e), a: !!o.a, f: validFont(o.f), fr: validFrame(o.fr), r: isId(o.r) ? o.r : '', rq: typeof o.rq === 'string' ? o.rq.slice(0, 140) : '',
     at: Math.min(o.at, now() + 60), status, seq: ++msgSeq,
   });
   const nm = messages.get(o.id);
+  if (mi) wantMedia(nm);
   let ord = ordMap.get(o.id);
   if (typeof ord !== 'number') {
     ord = nm.at;
@@ -413,9 +420,9 @@ function msgHtml(m, first, reacts) {
   const mine = isMe(m.pk);
   const big = text && onlyEmoji(text) ? ' big-emoji' : '';
   const fk = !gone && !m.img && !m.gif && !m.poll && !m.aud ? fxKey(text) : null;
-  const msrc = gone ? '' : m.img ? mediaSrc(m.img) : m.gif;
+  const msrc = gone ? '' : m.img ? viewSrc(m) : m.gif;
   const font = u.f ? ` f-${u.f}` : '';
-  const media = msrc ? `<img class="media${m.gif && !m.img ? ' gif' : ''} ${m.status}" src="${esc(msrc)}" alt="${m.gif ? 'GIF' : 'Image'}" loading="lazy" data-full>` : '';
+  const media = msrc ? `<img class="media${m.gif && !m.img ? ' gif' : ''}${m.mi && !mediaUrls.has(m.mi.id) ? ' soft' : ''} ${m.status}" src="${esc(msrc)}" alt="${m.gif ? 'GIF' : 'Image'}" loading="lazy" data-full>` : '';
     const body = gone ? `<div class="text deleted">${ICON.ban}Ce message a été supprimé</div>`
     : m.poll ? pollHtml(m)
     : text || edited ? `<div class="text${big}${font} ${m.status}"${fk ? ` data-fx="${esc(fk)}" title="Rejouer l’effet"` : ''}>${fk ? `<span class="fx-e">${esc(text.trim())}</span>` : linkify(text)}${edited ? '<span class="edited">(modifié)</span>' : ''}${tk}</div>` : '';
@@ -640,16 +647,17 @@ function fxFor(id, key) {
 async function sendMessage(text, reply, img = '', gif = '', extra = {}) {
   const payload = { ...me(), m: text };
   if (img) payload.img = img;
+  if (extra.mi) payload.mi = extra.mi;
   if (gif) payload.gif = gif;
   if (extra.poll) payload.poll = extra.poll;
   const tags = [];
-  if (extra.aud) { payload.aud = extra.aud; payload.dur = extra.dur; payload.wf = extra.wf; }
+  if (extra.aud || extra.dur) { if (extra.aud) payload.aud = extra.aud; payload.dur = extra.dur; payload.wf = extra.wf; }
   if (reply) { payload.r = reply.id; payload.rq = truncate(preview(reply), 140); tags.push(['e', reply.id]); }
   const evt = sign(KIND_MSG, payload, tags, now() + (extra.offset || 0));
   outbox.set(evt.id, evt);
   readMark = 0; noteSeen();
   addMessage({ id: evt.id, pk, ...payload, at: evt.created_at }, 'pending');
-  if (!img && !gif && !extra.poll && !extra.aud) { const k = fxKey(text); if (k) fxFor(evt.id, k); }
+  if (!img && !gif && !extra.poll && !extra.aud && !extra.mi) { const k = fxKey(text); if (k) fxFor(evt.id, k); }
   render(0);
   const m = messages.get(evt.id);
   await deliver(evt, !!(img || extra.aud));
@@ -659,6 +667,12 @@ async function deliver(evt, isImg) {
   const m = messages.get(evt.id);
   if (!m) return;
   m.status = 'pending'; queueRender();
+  // Le fichier part d'abord : quand le message arrive, il est déjà disponible
+  if (m.mi) {
+    try { await uploadMedia(m.mi.id); }
+    catch (err) { m.status = 'failed'; toast(err?.message === '507' ? 'Trop de fichiers envoyés aujourd’hui : réessaie plus tard' : 'Fichier pas envoyé : vérifie ta connexion puis réessaie'); queueRender(); return; }
+    if (!messages.has(evt.id) || m.wiped) return;
+  }
   // Délai max : sans réponse des relais, le message passe en « Pas envoyé » (bouton Réessayer)
   const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('délai dépassé')), 8000));
   try { await Promise.race([publish(evt), timeout]); m.status = ''; outbox.delete(evt.id); notifyOthers(evt); }
@@ -1110,7 +1124,7 @@ $('composer').addEventListener('submit', (e) => {
     const imgs = attachments.slice();
     const reply = mode?.type === 'reply' ? mode.msg : null;
     clearAttachments();
-    imgs.forEach((url, i) => sendMessage(i === 0 ? text : '', i === 0 ? reply : null, url, '', { offset: i }));
+    imgs.forEach((a, i) => sendMessage(i === 0 ? text : '', i === 0 ? reply : null, a.preview, '', { offset: i, mi: a.mi }));
   } else sendMessage(text, mode?.type === 'reply' ? mode.msg : null);
   delete $('input').dataset.editing;
   setMode(null);
@@ -1123,26 +1137,213 @@ let attachments = [];
 function renderAttachments() {
   $('attachBar').hidden = !attachments.length;
   updateComposerState();
-  $('attachList').innerHTML = attachments.map((u, i) => `<span class="att"><img src="${u}" alt=""><button type="button" data-rm="${i}" aria-label="Retirer">✕</button></span>`).join('');
-  const kb = Math.round(attachments.reduce((t, u) => t + u.length * .75, 0) / 1024);
-  $('attachInfo').textContent = attachments.length === 1 ? `1 image · ${kb} Ko` : `${attachments.length} images · ${kb} Ko`;
+  $('attachList').innerHTML = attachments.map((u, i) => `<span class="att"><img src="${u.preview}" alt=""><button type="button" data-rm="${i}" aria-label="Retirer">✕</button></span>`).join('');
+  const kb = Math.round(attachments.reduce((t, a) => t + (a.mi?.s || a.preview.length * .75), 0) / 1024);
+  $('attachInfo').textContent = `${attachments.length === 1 ? '1 image' : `${attachments.length} images`} · ${kb > 1023 ? (kb / 1024).toFixed(1).replace('.', ',') + ' Mo' : kb + ' Ko'}`;
 }
 function clearAttachments() { attachments = []; renderAttachments(); }
-$('attachList').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { attachments.splice(+b.dataset.rm, 1); renderAttachments(); } });
-async function compressImage(file) {
+$('attachList').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { const [a] = attachments.splice(+b.dataset.rm, 1); if (a?.mi) mediaDel(a.mi.id); renderAttachments(); } });
+// Image réduite : cadeaux, et aperçu affiché pendant que l'original arrive
+async function compressImage(file, sizes = [1280, 1024, 800, 640, 480, 360], maxLen = 90000) {
   const bmp = await createImageBitmap(file);
   const cv = document.createElement('canvas');
-  for (const max of [1280, 1024, 800, 640, 480, 360]) {
+  for (const max of sizes) {
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
     cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
     for (const q of [0.8, 0.65, 0.5, 0.35]) {
       let url = cv.toDataURL('image/webp', q);
       if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', q);
-      if (url.length < 90000) return url;
+      if (url.length < maxLen) return url;
     }
   }
   throw new Error('trop lourde');
+}
+// --- fichiers en qualité d'origine : gardés sur l'appareil, transmis par morceaux via le relais ---
+const MEDIA_CHUNK = 3 * 1024 * 1024;
+const MEDIA_VIEW = 1600;      // dans le chat : version à la taille de l'écran (fluide) ; en grand : l'original
+const mediaUrls = new Map();  // id -> { full, view } (adresses locales)
+const mediaQueue = [];
+const mediaAsked = new Set();
+let mediaBusy = 0, mediaDbP = null;
+const viewSrc = (m) => (m.mi && mediaUrls.get(m.mi.id)?.view) || m.img;
+const fullSrc = (m) => (m.mi && mediaUrls.get(m.mi.id)?.full) || m.img;
+function mediaDb() {
+  mediaDbP = mediaDbP || new Promise((res) => {
+    try {
+      const r = indexedDB.open('bavard-media', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('f', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result);
+      r.onerror = r.onblocked = () => res(null);
+    } catch { res(null); }
+  });
+  return mediaDbP;
+}
+const mediaMem = new Map();   // secours si l'appareil refuse de stocker
+async function mediaGet(id) {
+  const db = await mediaDb();
+  const rec = db && await new Promise((res) => { try { const q = db.transaction('f').objectStore('f').get(id); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch { res(null); } });
+  return rec || mediaMem.get(id) || null;
+}
+async function mediaPut(rec) {
+  const db = await mediaDb();
+  const ok = db && await new Promise((res) => { try { const t = db.transaction('f', 'readwrite'); t.objectStore('f').put(rec); t.oncomplete = () => res(true); t.onerror = t.onabort = () => res(false); } catch { res(false); } });
+  if (ok) mediaMem.delete(rec.id); else mediaMem.set(rec.id, rec);
+}
+async function mediaDel(id) {
+  const u = mediaUrls.get(id);
+  if (u) { URL.revokeObjectURL(u.full); if (u.view !== u.full) URL.revokeObjectURL(u.view); mediaUrls.delete(id); }
+  mediaMem.delete(id);
+  try { (await mediaDb())?.transaction('f', 'readwrite').objectStore('f').delete(id); } catch {}
+}
+// Message supprimé : le fichier disparaît d'ici, et du relais si c'est moi qui l'ai envoyé
+async function dropMedia(m) {
+  const { id, n } = m.mi;
+  if (vp.id === m.id) { vp.audio.pause(); vp.id = null; }
+  const rec = await mediaGet(id);
+  await mediaDel(id);
+  if (rec?.k) mediaFetch('/media-del', { id, n, k: rec.k }, { method: 'POST' }).catch(() => {});
+}
+async function mediaFetch(path, params, opts = {}) {
+  await probeRelay();
+  let err = new Error('réseau');
+  for (const base of new Set([PUSH_API, ...PUSH_APIS].filter(Boolean))) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 90000);
+    try {
+      const r = await fetch(`${base}${path}?${new URLSearchParams(params)}`, { ...opts, signal: ctl.signal });
+      if (r.ok) return opts.method ? r : await r.arrayBuffer();
+      if (err.message !== '507') err = new Error(String(r.status));
+    } catch (e) { if (err.message !== '507') err = e; } finally { clearTimeout(t); }
+  }
+  throw err;
+}
+function mediaShow(rec) {
+  if (mediaUrls.has(rec.id)) return;
+  const full = URL.createObjectURL(rec.blob);
+  mediaUrls.set(rec.id, { full, view: rec.view ? URL.createObjectURL(rec.view) : full });
+}
+// Version à la taille de l'écran (les GIF restent animés, les petites images restent telles quelles)
+async function makeView(blob) {
+  if (blob.type === 'image/gif' || !blob.type.startsWith('image/')) return null;
+  const bmp = await createImageBitmap(blob);
+  const k = MEDIA_VIEW / Math.max(bmp.width, bmp.height);
+  if (k >= 1) { bmp.close(); return null; }
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+  const g = cv.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, 0, 0, cv.width, cv.height);
+  bmp.close();
+  return new Promise((res) => cv.toBlob(res, 'image/webp', .9));
+}
+// Range un nouveau fichier sur l'appareil ; il partira avec le message
+async function newMedia(blob, type) {
+  if (blob.size > MEDIA_CHUNK * MEDIA_PARTS || blob.size > 100 * 1024 * 1024) throw new Error('max');
+  const k = toHex(crypto.getRandomValues(new Uint8Array(16)));
+  const id = (await sha256(k)).slice(0, 32);
+  const file = new Blob([await blob.arrayBuffer()], { type });
+  const rec = { id, k, blob: file, view: await makeView(file).catch(() => null), at: now(), up: 0 };
+  await mediaPut(rec);
+  mediaShow(rec);
+  return { id, t: type, s: file.size, n: Math.ceil(file.size / MEDIA_CHUNK) };
+}
+async function uploadMedia(id) {
+  const rec = await mediaGet(id);
+  if (!rec) throw new Error('absent');
+  const n = Math.ceil(rec.blob.size / MEDIA_CHUNK);
+  for (let i = rec.up || 0; i < n; i++) {
+    await mediaFetch('/media', { id, i, k: rec.k }, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: await rec.blob.slice(i * MEDIA_CHUNK, (i + 1) * MEDIA_CHUNK).arrayBuffer() });
+    rec.up = i + 1;           // un nouvel essai reprend où il s'est arrêté
+    await mediaPut(rec);
+  }
+}
+// Récupère le fichier d'un message (déjà sur l'appareil, sinon par le relais), les plus récents d'abord
+function wantMedia(m) {
+  if (!m.mi || mediaAsked.has(m.mi.id)) return;
+  mediaAsked.add(m.mi.id);
+  mediaQueue.push(m);
+  setTimeout(mediaPump);
+}
+async function mediaPump() {
+  if (mediaBusy >= 2 || !mediaQueue.length) return;
+  mediaBusy++;
+  const m = mediaQueue.pop(), mi = m.mi;
+  try {
+    if (mi) {
+      let rec = await mediaGet(mi.id);
+      if (!rec) {
+        const parts = [];
+        for (let i = 0; i < mi.n; i++) parts.push(await mediaFetch('/media', { id: mi.id, i }));
+        const blob = new Blob(parts, { type: mi.t });
+        if (blob.size !== mi.s) throw new Error('taille');
+        rec = { id: mi.id, blob, view: await makeView(blob).catch(() => null), at: now() };
+        if (m.mi) await mediaPut(rec);
+      }
+      if (m.mi) { mediaShow(rec); queueRender(); }
+    }
+  } catch {
+    // Pas encore arrivé sur le relais, ou réseau coupé : on réessaie un peu plus tard
+    m.miTry = (m.miTry || 0) + 1;
+    if (m.miTry < 7) setTimeout(() => { if (m.mi) { mediaQueue.push(m); mediaPump(); } }, [2, 5, 15, 40, 90, 300][m.miTry - 1] * 1000);
+    else mediaAsked.delete(mi.id);
+  }
+  mediaBusy--;
+  mediaPump();
+}
+window.addEventListener('online', () => { for (const m of messages.values()) if (m.mi && !mediaUrls.has(m.mi.id)) { m.miTry = 0; wantMedia(m); } });
+// Photo d'origine, sans rien perdre en qualité : on enlève seulement les infos cachées (lieu GPS, modèle du téléphone…)
+function cleanJpeg(buf) {
+  const b = new Uint8Array(buf), v = new DataView(buf), out = [b.subarray(0, 2)];
+  if (v.getUint16(0) !== 0xffd8) throw new Error('jpeg');
+  let p = 2;
+  while (p + 4 <= b.length) {
+    if (b[p] !== 0xff) throw new Error('jpeg');
+    const mk = b[p + 1];
+    if (mk === 0xff) { p++; continue; }
+    if (mk === 0xd9) break;
+    const len = v.getUint16(p + 2), end = p + 2 + len;
+    if (len < 2 || end > b.length) throw new Error('jpeg');
+    if (mk === 0xe1) {
+      const o = exifOrientation(v, p + 4, end);
+      // Seul le sens de la photo est gardé
+      if (o > 1) out.push(new Uint8Array([0xff, 0xe1, 0, 34, 69, 120, 105, 102, 0, 0, 77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, o, 0, 0, 0, 0, 0, 0]));
+    } else if (!(mk >= 0xe3 && mk <= 0xed) && mk !== 0xfe && !(mk === 0xe2 && b[p + 4] === 0x4d)) out.push(b.subarray(p, end));
+    p = end;
+    if (mk === 0xda) {        // données de l'image : jusqu'au prochain vrai marqueur
+      const s = p;
+      while (p + 1 < b.length && !(b[p] === 0xff && b[p + 1] !== 0 && b[p + 1] !== 0xff && !(b[p + 1] >= 0xd0 && b[p + 1] <= 0xd7))) p++;
+      out.push(b.subarray(s, p));
+    }
+  }
+  out.push(new Uint8Array([0xff, 0xd9]));
+  return new Blob(out, { type: 'image/jpeg' });
+}
+function exifOrientation(v, p, end) {
+  try {
+    if (v.getUint32(p) !== 0x45786966) return 0;
+    const t = p + 6, le = v.getUint16(t) === 0x4949, d = t + v.getUint32(t + 4, le), n = v.getUint16(d, le);
+    for (let i = 0; i < n; i++) {
+      const e = d + 2 + i * 12;
+      if (e + 12 > end) return 0;
+      if (v.getUint16(e, le) === 0x112) { const o = v.getUint16(e + 8, le); return o >= 1 && o <= 8 ? o : 0; }
+    }
+  } catch {}
+  return 0;
+}
+async function prepareImage(file) {
+  let blob = file, type = file.type;
+  if (type === 'image/jpeg') { try { blob = cleanJpeg(await file.arrayBuffer()); await createImageBitmap(blob).then((x) => x.close()); } catch { blob = file; } }
+  else if (!/^image\/(png|webp|gif|avif)$/.test(type)) {
+    // Format rare : converti sans réduire la taille
+    const bmp = await createImageBitmap(file), cv = document.createElement('canvas');
+    cv.width = bmp.width; cv.height = bmp.height;
+    cv.getContext('2d').drawImage(bmp, 0, 0);
+    type = 'image/jpeg';
+    blob = await new Promise((res) => cv.toBlob(res, type, .95));
+  }
+  const preview = await compressImage(blob, [480, 360, 240], 26000);
+  return { preview, mi: await newMedia(blob, type) };
 }
 async function pickImages(files) {
   const imgs = [...(files || [])].filter((f) => f.type.startsWith('image/'));
@@ -1150,12 +1351,13 @@ async function pickImages(files) {
   const room = MAX_IMAGES - attachments.length;
   if (imgs.length > room) toast(`${MAX_IMAGES} images maximum à la fois`);
   for (const f of imgs.slice(0, Math.max(0, room))) {
-    try { attachments.push(await compressImage(f)); renderAttachments(); } catch { toast('Image illisible ou trop lourde'); }
+    try { attachments.push(await prepareImage(f)); renderAttachments(); }
+    catch (err) { toast(err?.message === 'max' ? 'Image trop lourde (100 Mo maximum)' : 'Image illisible'); }
   }
   $('input').focus();
 }
 $('imgInput').addEventListener('change', (e) => { pickImages(e.target.files); e.target.value = ''; });
-$('attachCancel').addEventListener('click', clearAttachments);
+$('attachCancel').addEventListener('click', () => { for (const a of attachments) if (a.mi) mediaDel(a.mi.id); clearAttachments(); });
 $('input').addEventListener('paste', (e) => {
   const fs = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/'));
   if (fs.length) { e.preventDefault(); pickImages(fs); }
@@ -1170,7 +1372,7 @@ $('input').addEventListener('paste', (e) => {
 }
 list.addEventListener('click', (e) => {
   const img = e.target.closest('img[data-full]');
-  if (img) { e.stopPropagation(); $('lightboxImg').src = img.src; $('lightbox').hidden = false; }
+  if (img) { e.stopPropagation(); const lm = messages.get(img.closest('.msg')?.dataset.id); $('lightboxImg').src = lm?.img ? fullSrc(lm) : img.src; $('lightbox').hidden = false; }
 }, true);
 $('lightbox').addEventListener('click', () => { $('lightbox').hidden = true; $('lightboxImg').classList.remove('pp'); });
 
@@ -1477,7 +1679,7 @@ function onAction(e, d) {
   if (d.type === 'callend') {
     callLogs.set(d.call, { st: String(d.st || ''), dur: Math.max(0, +d.dur || 0), pk: e.pubkey, v: d.v ? 1 : 0 });
     // L'appelant a raccroché avant qu'on décroche
-    if (call?.id === d.call && call.role === 'callee' && call.state === 'incoming') endCall('missed');
+    if (call?.id === d.call && call.role === 'callee' && call.peer === e.pubkey) endCall(call.startAt ? 'done' : 'missed');
     queueRender();
     return;
   }
@@ -1992,8 +2194,7 @@ function updateComposerState() {
 }
 
 // ---------- messages vocaux ----------
-const AUD_MAX_SEC = 60;
-const AUD_MAX_LEN = 125000;   // au-delà, les relais refusent
+const AUD_INLINE = 90000;     // petit vocal : directement dans le message ; plus long : fichier à part
 const fmtDur = (s) => {
   s = Math.max(0, Math.round(s || 0));
   const two = (n) => String(n).padStart(2, '0'), h = Math.floor(s / 3600);
@@ -2039,9 +2240,11 @@ function toggleVoice(id) {
   const m = messages.get(id);
   if (!m?.aud) return;
   if (vp.id === id) { if (vp.audio.paused) vp.audio.play().catch(() => {}); else vp.audio.pause(); return; }
+  const src = m.mi ? mediaUrls.get(m.mi.id)?.full : m.aud;
+  if (!src) { toast('Le vocal arrive… réessaie dans un instant'); m.miTry = 0; wantMedia(m); return; }
   vp.audio.pause();
   vp.id = id;
-  vp.audio.src = mediaSrc(m.aud);
+  vp.audio.src = src;
   vp.audio.playbackRate = vp.speed;
   vp.audio.play().catch(() => toast('Lecture du vocal impossible'));
   updateVoiceUI();
@@ -2072,10 +2275,11 @@ async function recStart() {
   if (rec.cancelled) { stream.getTracks().forEach((t) => t.stop()); rec.state = 'idle'; return; }
   const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
   let mr;
-  try { mr = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 12000 }); }
+  try { mr = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 }); }
   catch { mr = new MediaRecorder(stream); }
-  Object.assign(rec, { stream, mr, chunks: [], levels: [], t0: performance.now() });
-  mr.ondataavailable = (e) => { if (e.data.size) rec.chunks.push(e.data); };
+  const chunks = [];
+  Object.assign(rec, { stream, mr, chunks, levels: [], t0: performance.now() });
+  mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   mr.start(250);
   unlockAudio();
   try { rec.src = actx.createMediaStreamSource(stream); rec.an = actx.createAnalyser(); rec.an.fftSize = 512; rec.src.connect(rec.an); rec.buf = new Uint8Array(rec.an.fftSize); } catch { rec.an = null; }
@@ -2097,7 +2301,6 @@ function recTick() {
   rec.levels.push(lv);
   const last = rec.levels.slice(-36);
   $('recWave').innerHTML = last.map((v) => `<i style="height:${12 + v * 88}%"></i>`).join('');
-  if (el >= AUD_MAX_SEC) { toast('60 secondes maximum : vocal envoyé'); recStop(true); }
 }
 function showRec() {
   $('composer').classList.add('recording');
@@ -2126,7 +2329,7 @@ function waveString(levels) {
 function recStop(send) {
   if (rec.state === 'starting') { rec.cancelled = true; return; }
   if (rec.state === 'idle') return;
-  const { mr, stream, levels, t0 } = rec;
+  const { mr, stream, levels, t0, chunks } = rec;
   const dur = (performance.now() - t0) / 1000;
   clearInterval(rec.tick);
   try { rec.src?.disconnect(); } catch {}
@@ -2137,11 +2340,13 @@ function recStop(send) {
     stream.getTracks().forEach((t) => t.stop());
     if (!send) return;
     if (dur < 1) { toast('Vocal trop court'); return; }
-    const blob = new Blob(rec.chunks, { type: (mr.mimeType || 'audio/webm').split(';')[0] === 'audio/mp4' ? 'audio/mp4' : (mr.mimeType || 'audio/webm') });
-    const url = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
-    if (!validAud(url) || url.length > AUD_MAX_LEN) { toast('Vocal trop lourd pour être envoyé'); return; }
+    const blob = new Blob(chunks, { type: (mr.mimeType || 'audio/webm').split(';')[0] === 'audio/mp4' ? 'audio/mp4' : (mr.mimeType || 'audio/webm') });
     if (reply) setMode(null);
-    sendMessage('', reply, '', '', { aud: url, dur: Math.round(dur), wf: waveString(levels) });
+    const info = { dur: Math.round(dur), wf: waveString(levels) };
+    const url = blob.size * 1.4 < AUD_INLINE ? await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }) : '';
+    if (validAud(url)) { sendMessage('', reply, '', '', { ...info, aud: url }); return; }
+    try { sendMessage('', reply, '', '', { ...info, mi: await newMedia(blob, blob.type.split(';')[0]) }); }
+    catch { toast('Vocal trop lourd pour être envoyé'); }
   };
   try { if (mr.state !== 'inactive') mr.stop(); else mr.onstop(); } catch { stream.getTracks().forEach((t) => t.stop()); }
 }
@@ -2300,38 +2505,136 @@ async function makePC() {
   pc.oniceconnectionstatechange = () => onPcState(pc);
   return pc;
 }
-// Coupure (appli en arrière-plan, Wi-Fi <-> 4G) : on garde l'appel et on refait le chemin réseau
-const RECOVER_MS = 120000;
-function startRecovery(pc) {
-  const c = call;
+// Coupure (appli en arrière-plan, Wi-Fi <-> 4G, page rechargée) : on garde l'appel et on refait la connexion.
+// Seul l'appelant (« caller ») fait les offres ; l'autre les lui demande (évite les collisions).
+const RECOVER_MS = 180000;    // temps laissé à l'autre pour revenir
+const AWAY_MS = 60000;        // … s'il a fermé ou rechargé la page
+const BOOT = toHex(crypto.getRandomValues(new Uint8Array(6)));   // change à chaque chargement de la page
+function startRecovery(c, limit = RECOVER_MS) {
+  c.limit = Math.min(limit, c.state === 'reconnecting' ? c.limit : limit);
   if (c.state === 'reconnecting') return;
-  c.state = 'reconnecting'; showCall();
-  const t0 = Date.now();
+  c.state = 'reconnecting';
+  c.lost = c.tries = 0;
+  c.offerAt = 0;
+  showCall();
   let seen = Date.now();
   const tick = () => {
-    if (call !== c || c.pc !== pc || c.state !== 'reconnecting') return;
+    if (call !== c || c.state !== 'reconnecting') return;
     // Le temps passé en veille ne compte pas dans le délai
     const gap = Date.now() - seen; seen = Date.now();
-    c.lost = (c.lost || 0) + Math.min(gap, 6000);
-    if (c.lost > RECOVER_MS) { endCall('done'); return; }
-    if (!document.hidden && Date.now() - t0 > 2500) { listenSignals(); restartIce(c); }
-    c.dropTimer = setTimeout(tick, 4000);
+    if (c.pc?.connectionState === 'connected') { onPcState(c.pc); return; }   // revenue toute seule
+    c.lost += Math.min(gap, 6000);
+    if (c.lost > c.limit) { signal(c.peer, { t: 'hangup', call: c.id }); endCall('done'); return; }
+    c.dropTimer = setTimeout(tick, 2500);
+    if (Date.now() - c.offerAt < 9000) return;   // une tentative est en cours : on la laisse finir
+    c.tries++;
+    if (c.tries % 3 === 0) resync(); else listenSignals();
+    // D'abord le même appel par un autre chemin ; si ça ne suffit pas, une connexion toute neuve
+    if (c.role === 'caller') sendOffer(c, !c.pc || c.pc.connectionState === 'closed' || c.tries % 2 === 0);
+    else { signal(c.peer, { t: c.pc ? 'restart' : 'rejoin', call: c.id, b: BOOT }); }
   };
-  c.lost = 0;
   clearTimeout(c.dropTimer);
-  c.dropTimer = setTimeout(tick, 3000);
+  c.dropTimer = setTimeout(tick, c.pc ? 1500 : 0);
 }
-// Seul l'appelant envoie la nouvelle offre ; l'autre la lui demande (évite les collisions)
-async function restartIce(c) {
-  if (call !== c || !c.pc || c.restarting) return;
-  if (c.role !== 'caller') { signal(c.peer, { t: 'restart', call: c.id }); return; }
-  c.restarting = true;
+// L'autre est bien là : tout le temps lui est rendu
+function alive(c) { c.limit = RECOVER_MS; c.lost = 0; }
+// Offre de l'appelant. fresh : connexion neuve (l'autre a perdu la sienne, ou elle est irrécupérable)
+async function sendOffer(c, fresh) {
+  if (call !== c) return;
+  const n = c.offerN = (c.offerN || 0) + 1;
+  c.offerAt = Date.now();
   try {
-    await c.pc.setLocalDescription(await c.pc.createOffer({ iceRestart: true }));
-    await gathered(c.pc);
-    if (call === c) signal(c.peer, { t: 'reoffer', call: c.id, sdp: c.pc.localDescription.sdp });
-  } catch {}
-  c.restarting = false;
+    if (fresh) {
+      dropPC(c);
+      const pc = await makePC();
+      if (call !== c || c.offerN !== n) { pc.close(); return; }
+      c.pc = pc;
+      // Une piste son + une piste vidéo dès le départ : la caméra s'allume/s'éteint ensuite sans renégocier
+      c.at = pc.addTransceiver(c.stream.getAudioTracks()[0] || 'audio', { direction: 'sendrecv', streams: [c.stream] });
+      c.vt = pc.addTransceiver(c.cam || 'video', { direction: 'sendrecv' });
+    }
+    const pc = c.pc;
+    await pc.setLocalDescription(await pc.createOffer({ iceRestart: !fresh }));
+    await gathered(pc);
+    if (call !== c || c.offerN !== n) return;
+    signal(c.peer, { t: c.answered && !fresh ? 'reoffer' : 'offer', call: c.id, sdp: pc.localDescription.sdp, n: `${BOOT}${n}`, re: c.startAt ? 1 : 0 });
+  } catch { if (c.offerN === n) c.offerAt = 0; }
+}
+async function sendAnswer(c, d, fresh) {
+  if (fresh) {
+    dropPC(c);
+    const n = c.ansN = (c.ansN || 0) + 1;
+    const pc = await makePC();
+    if (call !== c || c.ansN !== n) { pc.close(); return; }
+    c.pc = pc;
+  }
+  const pc = c.pc;
+  await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+  if (fresh) for (const t of pc.getTransceivers()) {
+    const kind = t.receiver.track.kind;
+    if (kind === 'audio' && !c.at) { c.at = t; t.direction = 'sendrecv'; await t.sender.replaceTrack(c.stream.getAudioTracks()[0] || null); }
+    else if (kind === 'video' && !c.vt) { c.vt = t; t.direction = 'sendrecv'; if (c.cam) await t.sender.replaceTrack(c.cam); }
+  }
+  await pc.setLocalDescription(await pc.createAnswer());
+  await gathered(pc);
+  if (call === c && c.pc === pc) signal(c.peer, { t: 'answer', call: c.id, sdp: pc.localDescription.sdp, n: d.n });
+}
+function dropPC(c) {
+  const pc = c.pc;
+  c.pc = c.dc = c.at = c.vt = null;
+  try { pc?.close(); } catch {}
+}
+// --- appel gardé en mémoire : une page rechargée (par le téléphone ou à la main) le reprend toute seule ---
+const CALL_KEEP = 4 * 60000;
+let callUnlock = null;
+function saveCall() {
+  const c = call;
+  if (!c?.startAt || !c.stream) return;
+  const v = JSON.stringify({ id: c.id, peer: c.peer, role: c.role, video: !!c.video, used: !!c.usedVideo, startAt: c.startAt, muted: !!c.muted, cam: !!c.cam, facing: c.facing, room: ROOM, me: pk, at: Date.now() });
+  try { sessionStorage.setItem('bavard.call', v); localStorage.setItem('bavard.call', v); } catch {}
+  // Verrou : un deuxième onglet ne doit pas prendre l'appel de celui-ci
+  if (!callUnlock) navigator.locks?.request('bavard-call', { ifAvailable: true }, (l) => l && new Promise((res) => { callUnlock = res; })).catch(() => {});
+}
+function forgetCall() {
+  try { sessionStorage.removeItem('bavard.call'); localStorage.removeItem('bavard.call'); } catch {}
+  callUnlock?.(); callUnlock = null;
+}
+function savedCall(sameTab) {
+  let s = null;
+  try { s = parseJson((sameTab ? sessionStorage : localStorage).getItem('bavard.call')); } catch {}
+  return s && s.me === pk && PARTY_RE.test(s.id || '') && isId(s.peer) && s.startAt > 0 && Date.now() - s.at < CALL_KEEP ? s : null;
+}
+// Avant de relire les messages gardés : l'appel existe déjà, il ne resonne pas
+function restoreCall() {
+  const s = savedCall(false);
+  if (!s || s.room !== ROOM || call) return;
+  call = { id: s.id, peer: s.peer, role: s.role === 'caller' ? 'caller' : 'callee', video: !!s.video, usedVideo: !!s.used, facing: s.facing === 'environment' ? 'environment' : 'user',
+    state: 'resuming', startAt: +s.startAt, muted: !!s.muted, timers: [], answered: true, gotOffer: true, wantCam: !!s.cam };
+}
+async function resumeSaved() {
+  const c = call;
+  if (c?.state !== 'resuming') return;
+  // L'ancienne page met parfois un instant à lâcher l'appel ; s'il est ouvert dans un autre onglet, on n'y touche pas
+  for (let i = 0; navigator.locks && i < 8; i++) {
+    const free = await navigator.locks.request('bavard-call', { ifAvailable: true }, (l) => !!l).catch(() => true);
+    if (free) break;
+    if (i === 7) { if (call === c) { call = null; hideCall(); } return; }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  if (call !== c) return;
+  showCall();
+  let s = null;
+  try { s = await getMic(); } catch {}
+  if (call !== c) { s?.getTracks().forEach((t) => t.stop()); return; }
+  if (!s) { toast('Micro refusé : impossible de reprendre l’appel'); c.stream = new MediaStream(); hangup(); return; }
+  c.stream = s;
+  s.getAudioTracks().forEach((t) => { t.enabled = !c.muted; });
+  unlockAudio();
+  if (c.wantCam) await toggleCallCam();
+  if (call !== c) return;
+  c.clock = setInterval(updateCallClock, 1000);
+  saveCall();
+  startRecovery(c);
 }
 // Retour sur l'appli : son, micro, écran allumé et connexion
 let wake = null;
@@ -2342,7 +2645,7 @@ async function resumeCall() {
   const c = call;
   if (document.hidden) return;
   listenSignals();
-  if (!c) return;
+  if (!c || c.state === 'resuming') return;
   keepAwake();
   keepSound?.play().catch(() => {});
   try { actx?.resume(); } catch {}
@@ -2359,9 +2662,12 @@ async function resumeCall() {
       await tr?.sender.replaceTrack(s.getAudioTracks()[0]);
     } catch { toast('Micro perdu : autorise-le à nouveau'); }
   }
-  if (c.pc && c.state !== 'connecting' && c.pc.connectionState !== 'connected') startRecovery(c.pc);
+  // Le téléphone coupe la caméra en arrière-plan : on la rallume
+  if (c.cam?.readyState === 'ended') { c.cam = null; await toggleCallCam(); if (call !== c) return; }
+  if (c.pc && c.startAt && c.pc.connectionState !== 'connected') startRecovery(c);
 }
 document.addEventListener('visibilitychange', resumeCall);
+document.addEventListener('resume', resumeCall);
 window.addEventListener('online', resumeCall);
 window.addEventListener('pageshow', resumeCall);
 // Petit son quasi inaudible en boucle pendant l'appel : le téléphone voit une appli qui joue du son
@@ -2392,57 +2698,58 @@ function onPcState(pc) {
     clearTimeout(call.dropTimer);
     if (call.state !== 'active') {
       call.state = 'active';
+      call.offerAt = call.asked = 0;
       call.startAt = call.startAt || Date.now();
       clearInterval(call.clock);
       call.clock = setInterval(updateCallClock, 1000);
       vibrate(30);
       showCall();
+      saveCall();
     }
   } else if (st === 'disconnected' && call.state === 'active') {
-    startRecovery(pc);
+    startRecovery(call);
   } else if (st === 'failed') {
-    if (call.startAt) startRecovery(pc); else endCall('failed');
+    if (call.startAt) startRecovery(call); else endCall('failed');
   }
 }
 async function onSignal(from, d) {
   if (from === pk && d?.t === 'taken') { if (call?.id === d.call && call.state === 'incoming') endCall('taken'); return; }
-  if (!d || typeof d.call !== 'string' || !call || call.id !== d.call || call.peer !== from) return;
+  if (!d || typeof d.call !== 'string') return;
+  // L'autre essaie de reprendre un appel que cet appareil a terminé : on le lui redit
+  if (endedCalls.has(d.call) && call?.id !== d.call && ['rejoin', 'restart', 'offer', 'reoffer'].includes(d.t)) { signal(from, { t: 'hangup', call: d.call }); return; }
+  if (!call || call.id !== d.call || call.peer !== from) return;
   const c = call;
   if (d.t === 'accept' && c.role === 'caller' && c.state === 'ringing') {
     stopTone();
     c.state = 'connecting'; showCall();
     c.timers.push(setTimeout(() => { if (call === c && c.state === 'connecting') endCall('failed'); }, 25000));
-    const pc = await makePC();
-    if (call !== c) { pc.close(); return; }
-    c.pc = pc;
-    // Une piste son + une piste vidéo dès le départ : la caméra s'allume/s'éteint ensuite sans renégocier
-    pc.addTransceiver(c.stream.getAudioTracks()[0], { direction: 'sendrecv', streams: [c.stream] });
-    c.vt = pc.addTransceiver(c.cam || 'video', { direction: 'sendrecv' });
-    await pc.setLocalDescription(await pc.createOffer());
-    await gathered(pc);
-    if (call === c) signal(from, { t: 'offer', call: d.call, sdp: pc.localDescription.sdp });
-  } else if (d.t === 'offer' && c.role === 'callee' && c.state === 'connecting' && !c.gotOffer) {
-    c.gotOffer = true;
-    const pc = await makePC();
-    if (call !== c) { pc.close(); return; }
-    c.pc = pc;
-    await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
-    for (const t of pc.getTransceivers()) {
-      const kind = t.receiver.track.kind;
-      if (kind === 'audio' && !c.at) { c.at = t; t.direction = 'sendrecv'; await t.sender.replaceTrack(c.stream.getAudioTracks()[0]); }
-      else if (kind === 'video' && !c.vt) { c.vt = t; t.direction = 'sendrecv'; if (c.cam) await t.sender.replaceTrack(c.cam); }
-    }
-    await pc.setLocalDescription(await pc.createAnswer());
-    await gathered(pc);
-    if (call === c) signal(from, { t: 'answer', call: d.call, sdp: pc.localDescription.sdp });
-  } else if (d.t === 'restart' && c.role === 'caller') {
-    if (Date.now() - (c.lastRestart || 0) > 3000) { c.lastRestart = Date.now(); restartIce(c); }
-  } else if (d.t === 'reoffer' && c.role === 'callee' && c.pc) {
-    await c.pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
-    await c.pc.setLocalDescription(await c.pc.createAnswer());
-    await gathered(c.pc);
-    if (call === c) signal(from, { t: 'answer', call: d.call, sdp: c.pc.localDescription.sdp });
-  } else if (d.t === 'answer' && c.role === 'caller' && c.pc && c.pc.signalingState === 'have-local-offer') {
+    await sendOffer(c, true);
+  } else if (d.t === 'offer' && c.role === 'callee' && (c.state === 'connecting' || (d.re && c.startAt && c.stream))) {
+    if (d.n && d.n === c.gotOffer) return;
+    c.gotOffer = d.n || true;
+    c.answered = true;
+    if (c.startAt) { startRecovery(c); alive(c); c.offerAt = Date.now(); }
+    await sendAnswer(c, d, true);
+  } else if ((d.t === 'restart' || d.t === 'rejoin') && c.role === 'caller' && c.startAt && c.stream) {
+    // Page rechargée en face : connexion neuve tout de suite. Sinon on laisse finir la tentative en cours.
+    const reboot = d.t === 'rejoin' && d.b !== c.peerBoot;
+    if (d.b) c.peerBoot = d.b;
+    if (!reboot && Date.now() - Math.max(c.offerAt || 0, c.lastRestart || 0) < 8000) return;
+    c.lastRestart = Date.now();
+    c.asked = (c.asked || 0) + 1;
+    // Une demande sur deux : connexion neuve, si le simple changement de chemin n'a pas suffi
+    const fresh = d.t === 'rejoin' || !c.pc || c.pc.connectionState === 'closed' || c.asked % 2 === 0;
+    if (fresh) { dropPC(c); startRecovery(c); alive(c); }
+    sendOffer(c, fresh);
+  } else if (d.t === 'reoffer' && c.role === 'callee') {
+    // Plus de connexion ici : il en faut une neuve
+    if (!c.pc) { if (c.startAt) signal(from, { t: 'rejoin', call: c.id, b: BOOT }); return; }
+    c.offerAt = Date.now();
+    await sendAnswer(c, d, false);
+  } else if (d.t === 'away' && c.startAt) {
+    dropPC(c);
+    startRecovery(c, AWAY_MS);
+  } else if (d.t === 'answer' && c.role === 'caller' && c.pc && c.pc.signalingState === 'have-local-offer' && (!d.n || d.n === `${BOOT}${c.offerN}`)) {
     c.answered = true;
     await c.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
   } else if (d.t === 'decline') endCall('declined');
@@ -2496,7 +2803,7 @@ async function startCall(peer, video = false) {
 }
 function incomingCall(from, id, at, video = false) {
   if (callLogs.has(id) || from === pk) return;
-  if (call && call.id !== id && (call.state === 'reconnecting' || (call.peer === from && !['starting', 'ringing'].includes(call.state)))) endCall('taken'); if (call || party) { if (call?.id !== id) signal(from, { t: 'busy', call: id }); return; }
+  if (call && call.id !== id && (['reconnecting', 'resuming'].includes(call.state) || (call.peer === from && !['starting', 'ringing'].includes(call.state)))) endCall('taken'); if (call || party) { if (call?.id !== id) signal(from, { t: 'busy', call: id }); return; }
   call = { id, peer: from, role: 'callee', video, facing: 'user', state: 'incoming', timers: [] };
   iceServers();
   vp.audio.pause();
@@ -2519,11 +2826,14 @@ async function acceptCall(withVideo = false) {
   c.timers.push(setTimeout(() => { if (call === c && c.state === 'connecting') endCall('failed'); }, 25000));
 }
 function declineCall() { if (!call) return; signal(call.peer, { t: 'decline', call: call.id }); endCall('declined'); }
+const endedCalls = new Set();
 function hangup() { if (!call) return; signal(call.peer, { t: 'hangup', call: call.id }); endCall(call.startAt ? 'done' : 'missed'); }
 function endCall(st) {
   if (!call) return;
   const c = call;
   call = null;
+  forgetCall();
+  if (st !== 'taken') endedCalls.add(c.id);
   c.timers.forEach(clearTimeout); clearInterval(c.clock); clearTimeout(c.dropTimer);
   wake?.release().catch(() => {}); wake = null;
   keepSound?.pause();
@@ -2614,7 +2924,7 @@ function stopTone() { clearInterval(toneTimer); toneTimer = 0; }
 function callStateText() {
   if (!call) return '';
   return { starting: call.video ? 'Accès au micro et à la caméra…' : 'Accès au micro…', ringing: 'Ça sonne…', incoming: call.video ? 'Appel vidéo entrant…' : 'Appel vocal entrant…',
-    connecting: 'Connexion…', reconnecting: 'Reconnexion…', active: new Date(call.startAt ? Math.max(0, Date.now() - call.startAt) : 0).toISOString().slice(11, 19) }[call.state] || '';
+    connecting: 'Connexion…', reconnecting: 'Reconnexion…', resuming: 'Reprise de l’appel…', active: new Date(call.startAt ? Math.max(0, Date.now() - call.startAt) : 0).toISOString().slice(11, 19) }[call.state] || '';
 }
 function showCall() {
   if (!call) return;
@@ -2625,7 +2935,7 @@ function showCall() {
   $('callAvatar').classList.toggle('ringing', ['ringing', 'incoming', 'starting'].includes(c.state));
   $('callName').textContent = u.n;
   $('callState').textContent = callStateText();
-  const live = c.state === 'active' || c.state === 'reconnecting';
+  const live = !!c.startAt;
   const rv = live && !!c.rCam;
   scr.classList.toggle('rv', rv);                       // vidéo d'en face en plein écran
   scr.classList.toggle('lv', !!c.cam);                  // ma caméra (vignette)
@@ -2648,7 +2958,10 @@ function showCall() {
   scr.hidden = !!c.min && !rv;
   updateCallBar();
 }
-function updateCallClock() { if (!call) return; $('callState').textContent = callStateText(); updateCallBar(); }
+function updateCallClock() {
+  if (!call) return;
+  if (Date.now() - (call.savedAt || 0) > 2000) { call.savedAt = Date.now(); saveCall(); }
+  $('callState').textContent = callStateText(); updateCallBar(); }
 function updateCallBar() {
   $('callBar').hidden = !call || !call.min;
   if (call) $('callBarText').textContent = `${who(call.peer).n}${call.rMuted ? ' 🔇' : ''} · ${callStateText()}`;
@@ -2674,7 +2987,13 @@ $('callMin').addEventListener('click', (e) => { e.stopPropagation(); if (!call) 
 $('callScreen').addEventListener('click', () => { if (call?.min) openCallScreen(); });
 $('callBar').addEventListener('click', (e) => { if (e.target.closest('#callBarHang')) hangup(); else openCallScreen(); });
 // persisted = page seulement mise de côté (elle peut revenir) : on ne raccroche pas
-window.addEventListener('pagehide', (e) => { if (e.persisted) return; if (call) hangup(); if (party) leaveParty(); });
+window.addEventListener('pagehide', (e) => {
+  if (e.persisted) return;
+  // Appel en cours : la page se recharge peut-être, l'autre attend un peu. Appel entrant : il resonnera.
+  if (call?.startAt && !panicked) { saveCall(); signal(call.peer, { t: 'away', call: call.id }); }
+  else if (call && call.state !== 'incoming') hangup();
+  if (party) leaveParty();
+});
 // --- ligne d'historique dans le chat ---
 function callLogHtml(it) {
   const s = it.s;
@@ -4597,8 +4916,8 @@ function openGallery() {
   $('galleryCount').textContent = items.length ? `${items.length}` : '';
   $('galleryGrid').innerHTML = items.length ? items.map((m) => {
     const u = who(m.pk, m);
-    return `<button type="button" class="g-item" data-src="${esc(m.img ? mediaSrc(m.img) : m.gif)}" data-goto="${m.id}">
-      <img src="${esc(m.img ? mediaSrc(m.img) : m.gif)}" alt="" loading="lazy">
+    return `<button type="button" class="g-item" data-src="${esc(m.img ? fullSrc(m) : m.gif)}" data-goto="${m.id}">
+      <img src="${esc(m.img ? viewSrc(m) : m.gif)}" alt="" loading="lazy">
       <span class="g-meta">${esc(u.n)} · ${new Date(m.at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span></button>`;
   }).join('') : '<p class="search-hint">Aucune photo ni GIF pour l’instant.</p>';
   $('galleryModal').hidden = false;
@@ -4795,10 +5114,12 @@ const session = {
   set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
 };
 // Changer de conversation = page neuve (rien ne se mélange), sans redemander le mot de passe
-function leaveTo(key, value) {
-  if ((call || party) && !confirm('Ça va couper l’appel ou la vidéo en cours. Continuer ?')) return;
+function leaveTo(key, value, sure = false) {
+  if (!sure && (call || party) && !confirm('Ça va couper l’appel ou la vidéo en cours. Continuer ?')) return;
   clearTimeout(draftTimer);
   if (mode?.type !== 'edit') store.set(roomKey('bavard.draft'), $('input').value);
+  if (call) hangup();
+  if (party) leaveParty();
   session.set(key, value);
   location.reload();
 }
@@ -4824,14 +5145,36 @@ function watchOthers() {
 function renderConvs() {
   const rooms = CONVS.map((c) => c.room).filter((r) => convs[r]);
   const stay = store.get('bavard.stay') === '1';
-  const many = rooms.length > 1 || stay;   // appareil jamais verrouillé : il faut un accès au mot de passe
+  // Appareil jamais verrouillé : il faut un accès au mot de passe ; conversation secondaire : on doit pouvoir l'oublier
+  const many = rooms.length > 1 || stay || ROOM !== MAIN_ROOM;
   $('convName').textContent = rooms.length < 2 && ROOM === MAIN_ROOM ? 'général' : convs[ROOM] || 'général';
   $('convBtn').disabled = !many;
   $('convBtn').classList.toggle('has-new', rooms.some((r) => r !== ROOM && otherNew.get(r)?.size));
   $('convMenu').innerHTML = rooms.map((r) => {
     const n = r === ROOM ? 0 : otherNew.get(r)?.size || 0;
-    return `<button type="button" data-room="${r}"${r === ROOM ? ' class="on" aria-current="true"' : ''}><span>${esc(convs[r])}</span>${n ? `<b>${n > 9 ? '9+' : n}</b>` : r === ROOM ? '<i>✓</i>' : ''}</button>`;
+    const row = `<button type="button" data-room="${r}"${r === ROOM ? ' class="on" aria-current="true"' : ''}><span>${esc(convs[r])}</span>${n ? `<b>${n > 9 ? '9+' : n}</b>` : r === ROOM ? '<i>✓</i>' : ''}</button>`;
+    return r === MAIN_ROOM ? row : `<div class="conv-row">${row}<button type="button" class="conv-x" data-forget="${r}" title="Oublier cette conversation" aria-label="Oublier ${esc(convs[r])}">✕</button></div>`;
   }).join('') + (stay ? '<button type="button" data-ask="1"><span>🔒 Mot de passe…</span></button>' : '');
+}
+// La conversation disparaît du menu ; il faudra son mot de passe pour la revoir. Les messages restent rangés sur l'appareil.
+async function forgetConv(room) {
+  if (room === MAIN_ROOM || !convs[room]) return;
+  if (!confirm(`Oublier « ${convs[room]} » sur cet appareil ?\nIl faudra remettre son mot de passe pour y revenir. Tes messages ne sont pas effacés.`)) return;
+  if (room === ROOM && (call || party) && !confirm('Ça va couper l’appel ou la vidéo en cours. Continuer ?')) return;
+  delete convs[room];
+  store.set('bavard.convs', JSON.stringify(convs), true);
+  if (store.get('bavard.lastConv') === room) store.set('bavard.lastConv', MAIN_ROOM);
+  otherNew.delete(room);
+  renderConvs();
+  // Plus de notifications de cette conversation sur cet appareil
+  const stop = (async () => {
+    const sub = await swReg?.pushManager.getSubscription();
+    if (sub) await postPush('/subscribe', { pk, sub: sub.toJSON(), rooms: Object.keys(convs) });
+  })().catch(() => toast('Notifications pas encore coupées : ce sera fait à la prochaine ouverture'));
+  if (room !== ROOM) { watchOthers(); toast('Conversation oubliée'); return; }
+  await Promise.race([stop, new Promise((r) => setTimeout(r, 2500))]);
+  const next = CONVS.map((c) => c.room).find((r) => convs[r]);
+  leaveTo(next ? 'bavard.go' : 'bavard.ask', next || '1', true);
 }
 function toggleConvs(on) { $('convMenu').hidden = !on; $('convBtn').setAttribute('aria-expanded', String(on)); }
 $('convBtn').addEventListener('click', () => toggleConvs($('convMenu').hidden));
@@ -4839,7 +5182,8 @@ $('convMenu').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   toggleConvs(false);
-  if (b.dataset.ask) leaveTo('bavard.ask', '1');
+  if (b.dataset.forget) forgetConv(b.dataset.forget);
+  else if (b.dataset.ask) leaveTo('bavard.ask', '1');
   else if (b.dataset.room !== ROOM) leaveTo('bavard.go', b.dataset.room);
 });
 document.addEventListener('pointerdown', (e) => { if (!$('convMenu').hidden && !e.target.closest?.('.conv')) toggleConvs(false); });
@@ -4861,6 +5205,7 @@ async function startChat() {
   updatePanicBtn();
   // La conversation gardée sur l'appareil s'affiche d'abord, déjà en bas ; le réseau complète ensuite
   navigator.storage?.persist?.().catch(() => {});   // demande au téléphone de ne pas effacer l'historique
+  restoreCall();
   const cached = await cacheLoad();
   cached.sort((a, b) => a.created_at - b.created_at);
   let cacheTop = 0;
@@ -4872,6 +5217,7 @@ async function startChat() {
   }
   if (cached.length) render();
   connect(cacheTop, known);
+  resumeSaved();
   initPush();
   if (profile.nick) { sendPresence(); sendProfile(); } else openProfile();
   renderMembers();
@@ -4918,7 +5264,9 @@ $('accountForm').addEventListener('submit', async (e) => {
 });
 {
   const go = session.take('bavard.go'), ask = session.take('bavard.ask');
+  const kept = savedCall(true);   // rechargée en plein appel : on y retourne directement
   if (go && convs[go]) enter(go);
+  else if (kept && convs[kept.room]) enter(kept.room);
   else if (store.get('bavard.stay') === '1' && !ask) {
     unlockConv(MAIN_ROOM);
     const last = store.get('bavard.lastConv');

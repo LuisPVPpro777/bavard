@@ -203,11 +203,43 @@ async function yt(req, env, ctx, url) {
   return new Response(await res.text(), { headers: { 'Content-Type': 'application/json', ...cors(req) } });
 }
 
+// ---------- photos et vocaux en qualité d'origine ----------
+// Le fichier passe ici en morceaux, le temps que chaque appareil le récupère ; il s'efface tout seul ensuite.
+//   POST   /media?id&i&k   (k : secret de l'expéditeur, id = début de son SHA-256)
+//   GET    /media?id&i
+//   POST   /media-del?id&n&k
+const MEDIA_TTL = 14 * 86400;
+const MEDIA_CHUNK = 3 * 1024 * 1024;
+const MEDIA_PARTS = 40;
+async function media(req, env, url, pathname) {
+  const id = url.searchParams.get('id') || '', i = Number(url.searchParams.get('i') || 0);
+  if (!/^[0-9a-f]{32}$/.test(id) || !Number.isInteger(i) || i < 0 || i >= MEDIA_PARTS) return json(req, { error: 'id' }, 400);
+  if (req.method === 'GET') {
+    const buf = await env.SUBS.get(`m:${id}:${i}`, 'arrayBuffer');
+    if (!buf) return json(req, { error: 'missing' }, 404);
+    return new Response(buf, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', ...cors(req) } });
+  }
+  const k = url.searchParams.get('k') || '';
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(k)));
+  if (!/^[0-9a-f]{32}$/.test(k) || Array.from(h, (x) => x.toString(16).padStart(2, '0')).join('').slice(0, 32) !== id) return json(req, { error: 'key' }, 403);
+  if (pathname === '/media-del') {
+    const n = Math.min(MEDIA_PARTS, Math.max(1, Number(url.searchParams.get('n')) || 1));
+    await Promise.all(Array.from({ length: n }, (_, j) => env.SUBS.delete(`m:${id}:${j}`)));
+    return json(req, { ok: true });
+  }
+  if (Number(req.headers.get('Content-Length') || 0) > MEDIA_CHUNK) return json(req, { error: 'size' }, 413);
+  const buf = await req.arrayBuffer();
+  if (!buf.byteLength || buf.byteLength > MEDIA_CHUNK) return json(req, { error: 'size' }, 413);
+  try { await env.SUBS.put(`m:${id}:${i}`, buf, { expirationTtl: MEDIA_TTL }); } catch { return json(req, { error: 'full' }, 507); }
+  return json(req, { ok: true });
+}
+
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
     const url = new URL(req.url);
     const { pathname } = url;
+    if (pathname === '/media' || (pathname === '/media-del' && req.method === 'POST')) return media(req, env, url, pathname);
     if (req.method === 'GET' && pathname === '/gifs') return gifs(req, env, ctx, url);
     if (req.method === 'GET' && pathname === '/yt') return yt(req, env, ctx, url);
     if (req.method === 'GET' && pathname === '/ice') {
@@ -298,7 +330,7 @@ export default {
       if (isAction && (!ACTIONS[d.type] || (d.type === 'callend' && d.st !== 'missed'))) return json(req, { error: 'action' }, 400);
       const payload = isAction ? JSON.stringify({ ...ACTIONS[d.type], url: SITE, id: e.id }) : JSON.stringify({
         title: nick,
-        body: text ? (text.length > 140 ? text.slice(0, 139) + '…' : text) + (d.img ? ' 📷' : '') : d.aud ? '🎤 Message vocal' : d.img ? '📷 Image' : d.gif ? '🎞️ GIF' : 'Nouveau message',
+        body: text ? (text.length > 140 ? text.slice(0, 139) + '…' : text) + (d.img ? ' 📷' : '') : d.aud || String(d.mi?.t || '').startsWith('audio/') ? '🎤 Message vocal' : d.img ? '📷 Image' : d.gif ? '🎞️ GIF' : 'Nouveau message',
         url: SITE,
         id: e.id,
       });

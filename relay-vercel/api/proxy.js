@@ -21,7 +21,7 @@ export default async function handler(req) {
 
   const url = new URL(req.url);
   const path = url.searchParams.get('p') || '/';
-  if (!/^\/(gifs|subscribe|unsubscribe|notify|test|status|ice|yt)?$/.test(path)) {
+  if (!/^\/(gifs|subscribe|unsubscribe|notify|test|status|ice|yt|media|media-del)?$/.test(path)) {
     return new Response(JSON.stringify({ error: 'not found' }), { status: 404, headers: { 'Content-Type': 'application/json', ...cors(origin) } });
   }
   url.searchParams.delete('p');
@@ -35,8 +35,8 @@ export default async function handler(req) {
         headers: { 'Content-Type': req.headers.get('content-type') || 'application/json', Origin: origin || ALLOWED_ORIGINS[0] },
         body,
       });
-      const text = await r.text();
-      return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', ...cors(origin) } });
+      const data = await r.arrayBuffer();
+      return new Response(data, { status: r.status, headers: { 'Content-Type': r.headers.get('content-type') || 'application/json', ...cors(origin) } });
     } catch {}
   }
   return new Response(JSON.stringify({ error: 'upstream' }), { status: 502, headers: { 'Content-Type': 'application/json', ...cors(origin) } });
