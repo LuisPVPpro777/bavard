@@ -6,7 +6,14 @@ import { fxKey, playFx } from './effects.js?v=4';
 
 // Plusieurs relais, dont certains hors Cloudflare (bloqué par moments en Espagne)
 const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.snort.social', 'wss://nostr.data.haus', 'wss://nostr.sathoarder.com', 'wss://relay.angor.io'];
-const ROOM = 'bavard-global-chat-v2';
+// Une conversation par mot de passe (seulement leur empreinte ici). L'appareil retient celles qu'il a débloquées.
+const MAIN_ROOM = 'bavard-global-chat-v2';
+const CONVS = [
+  { h: 'def3dbde4335b90fe4064ab7885d125e11024affc93d92c0788a0c3257e26cb4', room: MAIN_ROOM },
+  { h: '55579b557896d0ce1764c47fed644f9b35f58bad620674af23f356d80ed0c503', room: 'bavard-c-99273622e1df71d1ce39' },
+  { h: '618d663af0f1ec88a5a19defa65a2f80d06582a832510b12f475d80870bdb3ab', room: 'bavard-c-ffae2cec24e82ebf4b26' },
+];
+let ROOM = MAIN_ROOM;         // conversation ouverte (choisie avant startChat, ne change plus ensuite)
 
 const KIND_MSG = 4269;        // message
 const KIND_REACT = 4270;      // réaction
@@ -23,7 +30,6 @@ const KIND_PRESENCE = 24269;  // présence / "écrit…" (éphémère)
 const HISTORY = 300;
 const ONLINE_TTL = 60;
 const PAGE = matchMedia('(hover: none)').matches ? 80 : 250;
-const PASS_HASH = 'def3dbde4335b90fe4064ab7885d125e11024affc93d92c0788a0c3257e26cb4';
 
 
 const COLORS = ['#a66cff', '#7c5cff', '#ff5fa2', '#ff7a59', '#f5a623', '#3ddc84', '#22c3c3', '#4a9dff', '#9aa0b4'];
@@ -186,13 +192,13 @@ let msgSeq = 0;               // ordre d'arrivée (départage les messages de la
 // Comme WhatsApp : un message reçu en direct s'affiche en bas, dans l'ordre où CET appareil l'a reçu,
 // même si son heure d'envoi est plus ancienne. L'ordre est retenu sur l'appareil.
 let maxOrd = 0;
-const ordMap = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem('bavard.ord') || '{}'))); } catch { return new Map(); } })();
+const ordMap = new Map();     // rempli par openRoom
 let ordSaveT = 0;
 function saveOrd() {
   clearTimeout(ordSaveT);
   ordSaveT = setTimeout(() => {
     const e = [...ordMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 800);
-    try { localStorage.setItem('bavard.ord', JSON.stringify(Object.fromEntries(e))); } catch {}
+    try { localStorage.setItem(roomKey('bavard.ord'), JSON.stringify(Object.fromEntries(e))); } catch {}
   }, 500);
 }
 
@@ -696,14 +702,17 @@ function listenSignals() {
   sigAt = Date.now();
   const old = sigSub;
   sigSub = pool.subscribeMany(RELAYS, [{ kinds: [KIND_SIGNAL], '#p': [pk], since: now() - 30 }], {
-    onevent: (e) => { if (sigSeen.has(e.id)) return; sigSeen.add(e.id); onEvent(e); },
+    onevent: (e) => { if (sigSeen.has(e.id) || !sameRoom(e)) return; sigSeen.add(e.id); onEvent(e); },
   });
   setTimeout(() => old?.close(), 2000);
 }
 let sigReady = false;
+// Les appels ne sonnent que dans la conversation d'où ils viennent
+const sameRoom = (e) => e.tags.some((t) => t[0] === 't' && t[1] === ROOM);
 let mainSub = null, lastRx = Date.now(), lastMsgAt = 0, hiddenAt = 0;
 const known = new Set();
 function subscribeAll(since) {
+  watchOthers();
   mainSub = pool.subscribeMany(RELAYS, [
     { kinds: [KIND_MSG], '#t': [ROOM], limit: since ? 1000 : HISTORY, ...(since ? { since } : {}) },
     { kinds: [KIND_REACT, KIND_EDIT, KIND_ACTION, KIND_DELETE, KIND_VOTE], '#t': [ROOM], limit: since ? 1000 : 1500, ...(since ? { since } : {}) },
@@ -1032,12 +1041,12 @@ function updateJump() {
   b.classList.toggle('has-new', newBelow > 0);
 }
 // readMark : date du dernier message vu (la ligne « Nouveaux messages » se place juste après)
-let readMark = +(store.get('bavard.lastSeen') || 0);
+let readMark = 0;             // rempli par openRoom
 const latestAt = () => { let t = 0; for (const m of messages.values()) if (m.at > t) t = m.at; return t; };
 function noteSeen() {
   if (document.hidden || !nearBottom()) return;
   const t = latestAt();
-  if (t) store.set('bavard.lastSeen', String(t));
+  if (t) store.set(roomKey('bavard.lastSeen'), String(t));
 }
 document.addEventListener('visibilitychange', () => {
   // On revient sur le chat : la ligne se place après le dernier message déjà vu
@@ -1071,12 +1080,8 @@ $('input').addEventListener('input', (e) => {
   if (mode?.type !== 'edit' && Date.now() - lastTyping > 3000 && $('input').value.trim()) { lastTyping = Date.now(); sendPresence(true); }
   // Brouillon gardé sur l'appareil
   clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => { if (mode?.type !== 'edit') store.set('bavard.draft', $('input').value); }, 300);
+  draftTimer = setTimeout(() => { if (mode?.type !== 'edit') store.set(roomKey('bavard.draft'), $('input').value); }, 300);
 });
-{
-  const d = store.get('bavard.draft');
-  if (d) { $('input').value = d; requestAnimationFrame(autosize); }
-}
 if (coarse) $('input').setAttribute('enterkeyhint', 'enter');
 $('input').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { setMode(null); closePicker(); }
@@ -1094,7 +1099,7 @@ $('composer').addEventListener('submit', (e) => {
   if (!profile.nick) { openProfile(); return; }
   $('input').value = '';
   autosize();
-  store.set('bavard.draft', '');
+  store.set(roomKey('bavard.draft'), '');
   setTimeout(updateComposerState);
   lastTyping = 0;
   $('suggest').hidden = true;
@@ -1227,6 +1232,9 @@ async function postPush(path, body) {
   if (!r.ok) throw new Error(path + ' ' + r.status);
   return r.json();
 }
+// À passer à true une fois push-worker déployé avec ROOMS : l'ancien serveur enverrait à tous les messages de la conversation principale
+const PUSH_ROOMS = false;
+const pushAllowed = () => PUSH_ROOMS || !!convs[MAIN_ROOM];
 async function initPush() {
   if (!pushSupported) { setBell(false); return; }
   try {
@@ -1234,10 +1242,11 @@ async function initPush() {
     const sub = await swReg.pushManager.getSubscription();
     setBell(!!sub && Notification.permission === 'granted');
     // Ré-enregistre l'abonnement à chaque visite (au cas où le relais l'aurait oublié)
-    if (sub && Notification.permission === 'granted') postPush('/subscribe', { pk, sub: sub.toJSON() }).catch(() => {});
+    if (sub && pushAllowed() && Notification.permission === 'granted') postPush('/subscribe', { pk, sub: sub.toJSON(), rooms: Object.keys(convs) }).catch(() => {});
   } catch { setBell(false); }
 }
 async function enablePush() {
+  if (!pushAllowed()) { toast('Les notifications ne sont pas encore disponibles pour cette conversation'); return; }
   if (!pushSupported) {
     if (isIOS && !isStandalone) { $('iosModal').hidden = false; return; }
     toast('Ce navigateur ne gère pas les notifications');
@@ -1255,7 +1264,7 @@ async function enablePush() {
       catch (err) { throw Object.assign(err, { step }); }
     }
     step = 'connexion au relais';
-    try { await postPush('/subscribe', { pk, sub: sub.toJSON() }); } catch (err) { throw Object.assign(err, { step }); }
+    try { await postPush('/subscribe', { pk, sub: sub.toJSON(), rooms: Object.keys(convs) }); } catch (err) { throw Object.assign(err, { step }); }
     setBell(true);
     toast('🔔 Notifications activées ! Envoi d\u2019un test…');
     // Test immédiat : une notification doit apparaître sur cet appareil
@@ -4638,6 +4647,7 @@ function bumpReceipts() {
   for (const m of messages.values()) if (m.at > dv && !isMe(m.pk)) dv = m.at;
   // « Vu » seulement si le chat est vraiment sous les yeux (bas de la conversation, rien par-dessus)
   const seeing = !document.hidden && nearBottom() && $('ytHome').hidden && (!party || party.min) && $('joinModal').hidden && (!call || call.min);
+  if (seeing) noteSeen();
   if (dv > myDv) myDv = dv;
   if (seeing && dv > myRd) myRd = dv;
   if (`${myDv}|${myRd}` === rcptSent || !myDv) return;
@@ -4762,6 +4772,83 @@ function cacheFlush() {
 window.addEventListener('pagehide', cacheFlush);
 document.addEventListener('visibilitychange', () => { if (document.hidden) cacheFlush(); });
 
+// ---------- conversations : le menu ne montre que celles débloquées sur cet appareil ----------
+const convs = (() => {   // salon -> nom affiché
+  const saved = parseJson(store.get('bavard.convs') || '') || {}, o = {};
+  for (const { room } of CONVS) if (typeof saved[room] === 'string') o[room] = saved[room].slice(0, 24);
+  return o;
+})();
+function unlockConv(room, name) {
+  if (name) convs[room] = name; else convs[room] ??= 'général';
+  store.set('bavard.convs', JSON.stringify(convs), true);
+}
+// La conversation principale garde les anciennes clés, pour ne rien perdre
+function roomKey(k) { return ROOM === MAIN_ROOM ? k : `${k}.${ROOM}`; }
+function openRoom(room) {
+  ROOM = room;
+  store.set('bavard.lastConv', room);
+  ordMap.clear();
+  for (const [k, v] of Object.entries(parseJson(store.get(roomKey('bavard.ord')) || '') || {})) ordMap.set(k, v);
+  readMark = +(store.get(roomKey('bavard.lastSeen')) || 0);
+  $('input').value = store.get(roomKey('bavard.draft')) || '';
+  requestAnimationFrame(autosize);
+  renderConvs();
+}
+const session = {
+  take(k) { try { const v = sessionStorage.getItem(k); sessionStorage.removeItem(k); return v; } catch { return null; } },
+  set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
+};
+// Changer de conversation = page neuve (rien ne se mélange), sans redemander le mot de passe
+function leaveTo(key, value) {
+  if ((call || party) && !confirm('Ça va couper l’appel ou la vidéo en cours. Continuer ?')) return;
+  clearTimeout(draftTimer);
+  if (mode?.type !== 'edit') store.set(roomKey('bavard.draft'), $('input').value);
+  session.set(key, value);
+  location.reload();
+}
+// Messages arrivés dans les autres conversations débloquées
+const otherNew = new Map();   // salon -> ids non lus
+let otherSub = null;
+function watchOthers() {
+  otherSub?.close();
+  otherSub = null;
+  const rooms = Object.keys(convs).filter((r) => r !== ROOM);
+  if (!rooms.length) return;
+  const seen = (r) => +(store.get(r === MAIN_ROOM ? 'bavard.lastSeen' : `bavard.lastSeen.${r}`) || 0);
+  otherSub = pool.subscribeMany(RELAYS, rooms.map((r) => ({ kinds: [KIND_MSG], '#t': [r], since: seen(r) + 1, limit: 10 })), {
+    onevent(e) {
+      const r = e.tags.find((t) => t[0] === 't')?.[1];
+      if (e.pubkey === pk || !rooms.includes(r) || e.created_at <= seen(r)) return;
+      if (!otherNew.has(r)) otherNew.set(r, new Set());
+      otherNew.get(r).add(e.id);
+      renderConvs();
+    },
+  });
+}
+function renderConvs() {
+  const rooms = CONVS.map((c) => c.room).filter((r) => convs[r]);
+  const stay = store.get('bavard.stay') === '1';
+  const many = rooms.length > 1 || stay;   // appareil jamais verrouillé : il faut un accès au mot de passe
+  $('convName').textContent = rooms.length < 2 && ROOM === MAIN_ROOM ? 'général' : convs[ROOM] || 'général';
+  $('convBtn').disabled = !many;
+  $('convBtn').classList.toggle('has-new', rooms.some((r) => r !== ROOM && otherNew.get(r)?.size));
+  $('convMenu').innerHTML = rooms.map((r) => {
+    const n = r === ROOM ? 0 : otherNew.get(r)?.size || 0;
+    return `<button type="button" data-room="${r}"${r === ROOM ? ' class="on" aria-current="true"' : ''}><span>${esc(convs[r])}</span>${n ? `<b>${n > 9 ? '9+' : n}</b>` : r === ROOM ? '<i>✓</i>' : ''}</button>`;
+  }).join('') + (stay ? '<button type="button" data-ask="1"><span>🔒 Mot de passe…</span></button>' : '');
+}
+function toggleConvs(on) { $('convMenu').hidden = !on; $('convBtn').setAttribute('aria-expanded', String(on)); }
+$('convBtn').addEventListener('click', () => toggleConvs($('convMenu').hidden));
+$('convMenu').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  toggleConvs(false);
+  if (b.dataset.ask) leaveTo('bavard.ask', '1');
+  else if (b.dataset.room !== ROOM) leaveTo('bavard.go', b.dataset.room);
+});
+document.addEventListener('pointerdown', (e) => { if (!$('convMenu').hidden && !e.target.closest?.('.conv')) toggleConvs(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleConvs(false); });
+
 // ---------- mot de passe (redemandé à chaque ouverture / rechargement) ----------
 async function sha256(s) { return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))); }
 // Faux site de révisions, affiché à la place du chat (même adresse, même style) : rien du chat n'est chargé
@@ -4771,7 +4858,7 @@ function showDecoy() {
   if (fav) fav.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>";
   document.body.innerHTML = '<iframe src="cours.html" title="Révisions" style="position:fixed;inset:0;width:100%;height:100%;border:0;display:block"></iframe>';
 }
-async function startChat(h) {
+async function startChat() {
   chatOn = true;
   updateTitle();
   $('partyBtn').hidden = false;
@@ -4795,7 +4882,11 @@ async function startChat(h) {
 }
 // Ancien mot de passe admin : ne donne aucun droit, mais reste connecté sur cet appareil
 const STAY_HASH = '6b3115fa375e5296362e570cbb33f670f4b4335572cc6ebd2daf96ea459e1975';
-function enter(h) { if (sk) startChat(h); else $('accountModal').hidden = false; }
+function enter(room) {
+  openRoom(room);
+  $('gate').hidden = true;
+  if (sk) startChat(); else $('accountModal').hidden = false;
+}
 async function deriveKey(name, code) {
   const enc = new TextEncoder();
   const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
@@ -4811,7 +4902,7 @@ $('accountForm').addEventListener('submit', async (e) => {
   try {
     const hex = await deriveKey(name, code);
     const id = getPublicKey(fromHex(hex));
-    const all = await pool.querySync(RELAYS, { kinds: [KIND_PROFILE], '#t': [ROOM] }, { maxWait: 5000 });
+    const all = await pool.querySync(RELAYS, { kinds: [KIND_PROFILE], '#t': CONVS.map((c) => c.room) }, { maxWait: 5000 });
     const same = all.map((x) => ({ x, d: parseJson(x.content) })).filter((o) => o.d?.l === name);
     const mine = same.filter((o) => o.x.pubkey === id).sort((a, b) => b.x.created_at - a.x.created_at)[0];
     if (!mine && same.length) { msg.textContent = 'Mauvais code pour ce pseudo.'; btn.disabled = false; return; }
@@ -4830,18 +4921,27 @@ $('accountForm').addEventListener('submit', async (e) => {
   } catch { msg.textContent = 'Problème de réseau, réessaie.'; btn.disabled = false; }
 });
 {
-  if (store.get('bavard.stay') === '1') { $('gate').hidden = true; enter(); }
-  else { $('gate').hidden = false; $('gateInput').focus(); }
+  const go = session.take('bavard.go'), ask = session.take('bavard.ask');
+  if (go && convs[go]) enter(go);
+  else if (store.get('bavard.stay') === '1' && !ask) {
+    unlockConv(MAIN_ROOM);
+    const last = store.get('bavard.lastConv');
+    enter(convs[last] ? last : MAIN_ROOM);
+  } else { $('gate').hidden = false; $('gateInput').focus(); }
+  document.documentElement.classList.remove('going');
   $('gateForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if ($('gateInput').disabled) return;
     // Code « leurre » : on part sur un faux site de notes de cours (sans retour possible vers le chat)
     if (['1234', '0000'].includes($('gateInput').value.trim())) { showDecoy(); return; }
-    const h = await sha256($('gateInput').value.toLowerCase().replace(/\s+/g, ''));
-    if (h === PASS_HASH || h === STAY_HASH) {
+    const typed = $('gateInput').value.toLowerCase().replace(/\s+/g, '');
+    const h = await sha256(typed);
+    const conv = CONVS.find((c) => c.h === h);
+    if (conv || h === STAY_HASH) {
       if (h === STAY_HASH) store.set('bavard.stay', '1', true);   // cet appareil ne redemandera plus
-      $('gate').hidden = true;
-      enter(h);
+      const room = conv ? conv.room : MAIN_ROOM;
+      unlockConv(room, conv ? typed[0].toUpperCase() + typed.slice(1) : '');
+      enter(room);
       return;
     }
     const card = $('gateForm');

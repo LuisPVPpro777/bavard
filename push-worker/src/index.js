@@ -5,7 +5,8 @@
 //                                   une notification Web Push à tous les autres appareils
 import { verifyEvent } from 'nostr-tools/pure';
 
-const ROOM = 'bavard-global-chat-v2';
+const MAIN_ROOM = 'bavard-global-chat-v2';
+const ROOMS = [MAIN_ROOM, 'bavard-c-99273622e1df71d1ce39', 'bavard-c-ffae2cec24e82ebf4b26'];
 const KIND_MSG = 4269;
 const KIND_ACTION = 4272;
 const SITE = 'https://luispvppro777.github.io/bavard/';
@@ -237,7 +238,8 @@ export default {
       if (!isHex64(body.pk) || !sub || typeof sub.endpoint !== 'string' || !sub.endpoint.startsWith('https://')
         || typeof sub.keys?.p256dh !== 'string' || typeof sub.keys?.auth !== 'string') return json(req, { error: 'invalid' }, 400);
       const subs = await getSubs(env);
-      subs[sub.endpoint] = { pk: body.pk, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, at: Date.now() };
+      subs[sub.endpoint] = { pk: body.pk, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, at: Date.now(),
+        rooms: Array.isArray(body.rooms) ? ROOMS.filter((r) => body.rooms.includes(r)) : [MAIN_ROOM] };
       const entries = Object.entries(subs).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_SUBS);
       await putSubs(env, Object.fromEntries(entries));
       return json(req, { ok: true });
@@ -271,7 +273,8 @@ export default {
     if (pathname === '/notify') {
       const e = body.event;
       // Seuls de vrais messages du chat, signés et récents, déclenchent une notification
-      if (!e || (e.kind !== KIND_MSG && e.kind !== KIND_ACTION) || !e.tags?.some((t) => t[0] === 't' && t[1] === ROOM)) return json(req, { error: 'event' }, 400);
+      const room = Array.isArray(e?.tags) ? e.tags.find((t) => t[0] === 't')?.[1] : null;
+      if (!e || (e.kind !== KIND_MSG && e.kind !== KIND_ACTION) || !ROOMS.includes(room)) return json(req, { error: 'event' }, 400);
       if (Math.abs(Date.now() / 1000 - e.created_at) > 300) return json(req, { error: 'old' }, 400);
       if (seen.has(e.id)) return json(req, { ok: true, dup: true });
       if (!verifyEvent(e)) return json(req, { error: 'signature' }, 400);
@@ -303,7 +306,7 @@ export default {
       const subs = await getSubs(env);
       // Bisou / cadeau : seulement la personne visée. Message : tout le monde sauf l'auteur.
       // Soirée film : tout le monde est prévenu
-      const targets = Object.entries(subs).filter(([, s]) => s.pk !== e.pubkey && (!isAction || d.type === 'party' || d.type === 'panic' || s.pk === d.to));
+      const targets = Object.entries(subs).filter(([, s]) => (s.rooms || [MAIN_ROOM]).includes(room) && s.pk !== e.pubkey && (!isAction || d.type === 'party' || d.type === 'panic' || s.pk === d.to));
       const results = await Promise.all(targets.map(async ([endpoint, s]) => {
         try { return [endpoint, await sendPush({ endpoint, ...s }, payload, env)]; } catch { return [endpoint, 0]; }
       }));

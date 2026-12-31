@@ -1266,3 +1266,20 @@ emoji-picker { --background: var(--panel); --border-color: var(--border); --inpu
 
 /* Mode léger : les animations en boucle s'arrêtent (fluidité sur téléphone) */
 .lite #messages *, .lite #messages *::before, .lite #messages *::after, .lite #memberList * { animation-iteration-count: 1 !important; }
+
+/* ============ Choix de la conversation ============ */
+.going .gate { visibility: hidden; }
+.conv { position: relative; }
+.head-title h1 #convBtn { display: flex; align-items: center; gap: 6px; max-width: 100%; margin: 0; padding: 0; border: none; background: none;
+  color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+#convBtn:disabled { cursor: default; opacity: 1; }
+#convBtn:disabled svg { display: none; }
+#convBtn svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#convBtn.has-new::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; }
+.conv-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 36; min-width: 200px; padding: 6px; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
+.conv-menu button { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; padding: 11px 13px; border: none;
+  border-radius: 10px; background: none; color: var(--text); font-size: 15px; font-weight: 500; text-align: left; cursor: pointer; }
+.conv-menu button:hover, .conv-menu button.on { background: var(--hover); }
+.conv-menu b { min-width: 20px; padding: 2px 6px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 12px; text-align: center; }
+.conv-menu i { font-style: normal; color: var(--accent); }
