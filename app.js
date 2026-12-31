@@ -207,7 +207,13 @@ function saveOrd() {
 }
 
 // Qui est cette personne ? (profil le plus récent, sinon infos du message)
-function who(p, snap) { return whoRaw(p, snap); }
+// Conversations secondaires : ni photo de profil ni statut, pour personne (pas affichés, et pas envoyés non plus)
+const discreet = () => ROOM !== MAIN_ROOM;
+function who(p, snap) {
+  const u = whoRaw(p, snap);
+  if (discreet()) u.img = u.st = '';
+  return u;
+}
 function whoRaw(p, snap) {
   if (p === pk) return { pk: p, n: profile.nick || 'moi', c: profile.color, e: profile.emoji, img: profile.img, f: profile.font, fr: profile.frame, st: profile.status };
   const pr = profiles.get(p);
@@ -634,9 +640,11 @@ const me = () => {
   const o = { n: profile.nick, c: profile.color, e: profile.emoji };
   if (profile.font) o.f = profile.font;
   if (profile.frame) o.fr = profile.frame;
-  if (profile.status) o.st = profile.status;
+  if (profile.status && !discreet()) o.st = profile.status;
   o.l = login;
-  if (profile.ed) o.ed = profile.ed;
+  // np : profil sans photo ni statut, il ne doit jamais écraser le vrai sur mes autres appareils
+  if (discreet()) { o.np = 1; o.ned = profile.ed || 0; }
+  else if (profile.ed) o.ed = profile.ed;
   return o;
 };
 
@@ -646,7 +654,7 @@ function sendPresence(typing = false) {
 let profSentAt = 0;
 function sendProfile() {
   profSentAt = now();
-  if (profile.nick) publish(sign(KIND_PROFILE, { ...me(), img: profile.img }, [['d', ROOM]])).catch(() => toast('Profil non envoyé (photo trop lourde ?)'));
+  if (profile.nick) publish(sign(KIND_PROFILE, { ...me(), img: discreet() ? '' : profile.img }, [['d', ROOM]])).catch(() => toast('Profil non envoyé (photo trop lourde ?)'));
 }
 // Joue l'effet sur l'emoji du message, une fois celui-ci affiché
 function fxTarget(id) {
@@ -4950,6 +4958,13 @@ const isMe = (p) => p === pk;
 const isAccount = (p) => p === pk || (!!profiles.get(p)?.l && !(goneAt.get(p) >= profiles.get(p).at));
 // Mon profil modifié sur un autre appareil
 function applyOwn(d) {
+  if (d.np) {
+    if ((+d.ned || 0) <= (profile.ed || 0)) return;
+    Object.assign(profile, { nick: cleanNick(d.n) || profile.nick, color: validColor(d.c) ? d.c : profile.color, emoji: cleanEmoji(d.e), font: validFont(d.f), frame: validFrame(d.fr) });
+    store.set('bavard.profile', JSON.stringify(profile));
+    queueRender();
+    return;
+  }
   const ed = +d.ed || 0;
   if (ed <= (profile.ed || 0)) return;
   Object.assign(profile, { nick: cleanNick(d.n) || profile.nick, color: validColor(d.c) ? d.c : profile.color, emoji: cleanEmoji(d.e),
@@ -5280,7 +5295,7 @@ $('accountForm').addEventListener('submit', async (e) => {
     const id = getPublicKey(fromHex(hex));
     const all = await pool.querySync(RELAYS, { kinds: [KIND_PROFILE], '#t': CONVS.map((c) => c.room) }, { maxWait: 5000 });
     const same = all.map((x) => ({ x, d: parseJson(x.content) })).filter((o) => o.d?.l === name);
-    const mine = same.filter((o) => o.x.pubkey === id).sort((a, b) => b.x.created_at - a.x.created_at)[0];
+    const mine = same.filter((o) => o.x.pubkey === id).sort((a, b) => !!a.d.np - !!b.d.np || b.x.created_at - a.x.created_at)[0];
     if (!mine && same.length) { msg.textContent = 'Mauvais code pour ce pseudo.'; btn.disabled = false; return; }
     if (!mine && confirmNew !== id) {
       confirmNew = id; btn.disabled = false; btn.textContent = 'Créer le compte';
@@ -5289,7 +5304,7 @@ $('accountForm').addEventListener('submit', async (e) => {
     }
     useKey(hex, name);
     store.set('bavard.account', JSON.stringify({ k: hex, l: name }), true);
-    if (mine) { profile.ed = -1; applyOwn({ ...mine.d, ed: +mine.d.ed || 0 }); }
+    if (mine) { profile.ed = -1; applyOwn({ ...mine.d, np: 0, ed: +mine.d.ed || 0 }); }
     else { profile.nick = nick; profile.ed = now(); }
     store.set('bavard.profile', JSON.stringify(profile));
     $('accountModal').hidden = true;
