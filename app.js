@@ -251,6 +251,7 @@ function textOf(m) {
 }
 
 // ---------- ajout de données ----------
+const goneAt = new Map();      // pk -> date à laquelle ce compte a oublié la conversation
 let membersT = 0;
 const queueMembers = () => { if (!membersT) membersT = setTimeout(() => { membersT = 0; renderMembers(); }, 300); };
 function upsertProfile(p, d, at, withImg) {
@@ -595,7 +596,16 @@ function onEvent(e) {
     case KIND_DELETE: addDelete(tagValue(e, 'e'), e.pubkey, e.created_at, !d.r); break;
     case KIND_VOTE: addVote({ poll: tagValue(e, 'e'), pk: e.pubkey, o: d.o, at: e.created_at }); break;
     case KIND_ACTION: onAction(e, d); break;
-    case KIND_PROFILE: if (e.pubkey !== pk) upsertProfile(e.pubkey, d, e.created_at, true); else applyOwn(d); break;
+    case KIND_PROFILE:
+      if (d.left) {
+        // Mon compte est encore ouvert ici alors qu'un autre de mes appareils a oublié la conversation : je reste membre
+        if (e.pubkey === pk) { if (e.created_at >= profSentAt) setTimeout(() => { if (convs[ROOM]) sendProfile(); }, 2500); break; }
+        if (e.created_at > (goneAt.get(e.pubkey) || 0)) goneAt.set(e.pubkey, e.created_at);
+        if (!(online.get(e.pubkey)?.last > e.created_at)) online.delete(e.pubkey);
+        queueMembers();
+        break;
+      }
+      if (e.pubkey !== pk) upsertProfile(e.pubkey, d, e.created_at, true); else applyOwn(d); break;
     case KIND_RECEIPT: onReceipt(e, d); break;
     case KIND_PRESENCE: {
       if (now() - e.created_at > ONLINE_TTL) return;
@@ -631,9 +641,11 @@ const me = () => {
 };
 
 function sendPresence(typing = false) {
-  if (profile.nick) publish(sign(KIND_PRESENCE, { ...me(), typing, ...(party?.role === 'host' ? { pt: party.id } : {}) })).catch(() => {});
+  if (profile.nick && convs[ROOM]) publish(sign(KIND_PRESENCE, { ...me(), typing, ...(party?.role === 'host' ? { pt: party.id } : {}) })).catch(() => {});
 }
+let profSentAt = 0;
 function sendProfile() {
+  profSentAt = now();
   if (profile.nick) publish(sign(KIND_PROFILE, { ...me(), img: profile.img }, [['d', ROOM]])).catch(() => toast('Profil non envoyé (photo trop lourde ?)'));
 }
 // Joue l'effet sur l'emoji du message, une fois celui-ci affiché
@@ -4934,7 +4946,8 @@ $('galleryModal').addEventListener('click', (e) => {
 const canon = (p) => p;
 const isMe = (p) => p === pk;
 // Les anciens profils (un par appareil) n'ont pas de « l » : ils ne sont plus des membres
-const isAccount = (p) => p === pk || !!profiles.get(p)?.l;
+// … ni les comptes qui ont oublié cette conversation (sauf s'ils y sont revenus depuis)
+const isAccount = (p) => p === pk || (!!profiles.get(p)?.l && !(goneAt.get(p) >= profiles.get(p).at));
 // Mon profil modifié sur un autre appareil
 function applyOwn(d) {
   const ed = +d.ed || 0;
@@ -5156,6 +5169,24 @@ function renderConvs() {
     return r === MAIN_ROOM ? row : `<div class="conv-row">${row}<button type="button" class="conv-x" data-forget="${r}" title="Oublier cette conversation" aria-label="Oublier ${esc(convs[r])}">✕</button></div>`;
   }).join('') + (stay ? '<button type="button" data-ask="1"><span>🔒 Mot de passe…</span></button>' : '');
 }
+// Prévient la conversation que ce compte n'en fait plus partie : il disparaît des membres chez tout le monde.
+// Gardé en attente tant que plusieurs relais ne l'ont pas accepté (réessayé à la prochaine ouverture).
+const leftRooms = () => parseJson(store.get('bavard.left') || '') || {};
+function markLeft(room, done) { const l = leftRooms(); if (done) l[room] = 1; else delete l[room]; store.set('bavard.left', JSON.stringify(l)); }
+async function announceLeft(room) {
+  if (!sk || room === MAIN_ROOM) return;
+  const ev = (kind, d, tags, at) => finalizeEvent({ kind, created_at: at, tags: [['t', room], ...tags], content: JSON.stringify(d) }, sk);
+  pool.publish(RELAYS, ev(KIND_PRESENCE, { off: 1 }, [], now())).forEach((p) => p.catch(() => {}));
+  const r = await Promise.allSettled(pool.publish(RELAYS, ev(KIND_PROFILE, { left: 1 }, [['d', room]], now() + 1)).map((p) => Promise.race([p, new Promise((_, no) => setTimeout(no, 6000))])));
+  if (r.filter((x) => x.status === 'fulfilled').length >= 3 && !convs[room]) markLeft(room, true);
+}
+// Conversations oubliées sans que l'annonce soit passée
+async function checkLeft() {
+  try {
+    const had = new Set((await indexedDB.databases()).map((d) => d.name)), done = leftRooms();
+    for (const { room } of CONVS) if (room !== MAIN_ROOM && !convs[room] && !done[room] && had.has('bavard-' + room)) announceLeft(room);
+  } catch {}
+}
 // La conversation disparaît du menu ; il faudra son mot de passe pour la revoir. Les messages restent rangés sur l'appareil.
 async function forgetConv(room) {
   if (room === MAIN_ROOM || !convs[room]) return;
@@ -5166,13 +5197,14 @@ async function forgetConv(room) {
   if (store.get('bavard.lastConv') === room) store.set('bavard.lastConv', MAIN_ROOM);
   otherNew.delete(room);
   renderConvs();
+  const left = announceLeft(room).catch(() => {});
   // Plus de notifications de cette conversation sur cet appareil
   const stop = (async () => {
     const sub = await swReg?.pushManager.getSubscription();
     if (sub) await postPush('/subscribe', { pk, sub: sub.toJSON(), rooms: Object.keys(convs) });
   })().catch(() => toast('Notifications pas encore coupées : ce sera fait à la prochaine ouverture'));
   if (room !== ROOM) { watchOthers(); toast('Conversation oubliée'); return; }
-  await Promise.race([stop, new Promise((r) => setTimeout(r, 2500))]);
+  await Promise.race([Promise.all([stop, left]), new Promise((r) => setTimeout(r, 2500))]);
   const next = CONVS.map((c) => c.room).find((r) => convs[r]);
   leaveTo(next ? 'bavard.go' : 'bavard.ask', next || '1', true);
 }
@@ -5218,6 +5250,8 @@ async function startChat() {
   if (cached.length) render();
   connect(cacheTop, known);
   resumeSaved();
+  markLeft(ROOM, false);
+  setTimeout(checkLeft, 4000);
   initPush();
   if (profile.nick) { sendPresence(); sendProfile(); } else openProfile();
   renderMembers();
